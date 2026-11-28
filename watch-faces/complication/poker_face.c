@@ -855,7 +855,7 @@ bool poker_face_loop(movement_event_t event, void *context) {
             handle_button_presses(PO_SELECT);
             break;
         case EVENT_ALARM_LONG_PRESS:
-            if (game_state == PO_PLAYING) {
+            if (game_state == PO_PLAYING && player.selected_pos == POKER_HAND_SIZE) {
                 select_unrank_cards_to_swap();
             } else {
                 alarm_long_press_default(state);

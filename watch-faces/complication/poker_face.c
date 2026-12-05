@@ -513,6 +513,41 @@ static void begin_playing(void) {
     display_rank(player.hand_rank);
 }
 
+// Returns the index of the wrong card or POKER_HAND_SIZE if none
+static inline uint8_t is_one_card_away_from_straight(const uint8_t hand[POKER_HAND_SIZE]) {
+    for (uint8_t i = 0; i < 2; i++) {
+        uint8_t missing = 0;
+        bool in_straight[POKER_HAND_SIZE] = { false };
+        in_straight[i] = true;
+#if SORT_LOW_TO_HIGH
+        if (hand[i] > (MAX_CARD_VALUE - POKER_HAND_SIZE + 1)) continue;
+        for (uint8_t rank = hand[i] + 1; rank < hand[i] + POKER_HAND_SIZE; rank++)
+#else
+        if (hand[i] < (MIN_CARD_VALUE + POKER_HAND_SIZE - 1)) continue;
+        for (int16_t rank = hand[i] - 1; rank > hand[i] - POKER_HAND_SIZE; rank--)
+#endif
+        {
+            bool found_card = false;
+            for (uint8_t j = i + 1; j < POKER_HAND_SIZE; j++) {
+                if (!in_straight[j] && hand[j] == rank) {
+                    in_straight[j] = true;
+                    found_card = true;
+                    break;
+                }
+            }
+            if (!found_card) missing++;
+            if (missing > 1)
+                break;
+        }
+        if (missing == 1) {
+            for (uint8_t k = 0; k < POKER_HAND_SIZE; k++) {
+                if (!in_straight[k]) return k;
+            }
+        }
+    }
+    return POKER_HAND_SIZE;
+}
+
 static void opponent_decisions(hand_info_t *hand_info) {
     switch (hand_info->hand_rank)
     {
@@ -528,12 +563,19 @@ static void opponent_decisions(hand_info_t *hand_info) {
         }
         break;
     default:
+    {
+        uint8_t not_in_straight_idx = is_one_card_away_from_straight(hand_info->hand);
+        if (not_in_straight_idx != POKER_HAND_SIZE) {
+            hand_info->cards_to_swap[not_in_straight_idx] = true;
+            break;
+        }
         for (uint8_t i=0; i<POKER_HAND_SIZE; i++) {
             if (!hand_info->hand_rank_cards[i] && hand_info->hand[i] < AI_MIN_CARD_KEEP) {
                 hand_info->cards_to_swap[i] = true;
             }
         }
         break;
+    }
     }
 }
 

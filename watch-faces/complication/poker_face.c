@@ -680,6 +680,31 @@ static inline void select_unrank_cards_to_swap(void) {
         }
     }
 }
+
+static inline void deselect_all_cards_to_swap(void) {
+    for (uint8_t i=0; i<POKER_HAND_SIZE; i++) {
+        if (player.cards_to_swap[i]) {
+            player.cards_to_swap[i] = false;
+            display_player_card_or_lifted_at_position(i);
+        }
+    }
+}
+
+static inline void select_cards_to_swap(void) {
+    bool  card_selected = false;
+    for (uint8_t i=0; i<POKER_HAND_SIZE; i++) {
+        if (player.cards_to_swap[i]) {
+            card_selected = true;
+            break;
+        }
+    }
+    if (card_selected) {
+        deselect_all_cards_to_swap();
+    } else {
+        select_unrank_cards_to_swap();
+    }
+}
+
 static void blink_selected_card(uint8_t subsecond) {
     if (player.selected_pos == POKER_HAND_SIZE) return;
     if (subsecond % 2) {
@@ -856,7 +881,7 @@ bool poker_face_loop(movement_event_t event, void *context) {
             break;
         case EVENT_ALARM_LONG_PRESS:
             if (game_state == PO_PLAYING && player.selected_pos == POKER_HAND_SIZE) {
-                select_unrank_cards_to_swap();
+                select_cards_to_swap();
             } else {
                 alarm_long_press_default(state);
             }
@@ -882,8 +907,8 @@ bool poker_face_loop(movement_event_t event, void *context) {
             alarm_long_press_default(state);
             break;
         case EVENT_LIGHT_LONG_PRESS:
-           if (game_state == PO_PLAYING) {
-                invert_all_swap_card();
+            if (game_state == PO_PLAYING && player.selected_pos == POKER_HAND_SIZE) {
+                select_cards_to_swap();
             } else {
                 light_long_press_default(state);
             }

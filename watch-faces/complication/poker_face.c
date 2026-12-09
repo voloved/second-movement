@@ -515,20 +515,25 @@ static void begin_playing(void) {
 
 // Returns the index of the wrong card or POKER_HAND_SIZE if none
 static inline uint8_t is_one_card_away_from_straight(const uint8_t hand[POKER_HAND_SIZE]) {
-    for (uint8_t i = 0; i < 2; i++) {
+#if SORT_LOW_TO_HIGH
+    for (int8_t i = POKER_HAND_SIZE - 1; i >= POKER_HAND_SIZE - 2; i--)
+#else
+    for (uint8_t i = 0; i < 2; i++)
+#endif
+    {
         uint8_t missing = 0;
+        // The card we're looking at is too small to be able to make a straight.
+        if (hand[i] < (MIN_CARD_VALUE + POKER_HAND_SIZE - 1)) continue;
         bool in_straight[POKER_HAND_SIZE] = { false };
         in_straight[i] = true;
-#if SORT_LOW_TO_HIGH
-        if (hand[i] > (MAX_CARD_VALUE - POKER_HAND_SIZE + 1)) continue;
-        for (uint8_t rank = hand[i] + 1; rank < hand[i] + POKER_HAND_SIZE; rank++)
-#else
-        if (hand[i] < (MIN_CARD_VALUE + POKER_HAND_SIZE - 1)) continue;
-        for (int16_t rank = hand[i] - 1; rank > hand[i] - POKER_HAND_SIZE; rank--)
-#endif
-        {
+        for (int16_t rank = hand[i] - 1; rank > hand[i] - POKER_HAND_SIZE; rank--) {
             bool found_card = false;
-            for (uint8_t j = i + 1; j < POKER_HAND_SIZE; j++) {
+#if SORT_LOW_TO_HIGH
+            for (int8_t j = i - 1; j >= 0; j--)
+#else
+            for (uint8_t j = i + 1; j < POKER_HAND_SIZE; j++)
+#endif
+            {
                 if (!in_straight[j] && hand[j] == rank) {
                     in_straight[j] = true;
                     found_card = true;

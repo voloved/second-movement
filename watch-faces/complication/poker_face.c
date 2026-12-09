@@ -285,13 +285,13 @@ static void give_hand(hand_info_t *hand_info) {
     for (uint8_t i=0; i < POKER_HAND_SIZE; i++) {
         hand_info->hand[i] = get_next_card();
     }
-
-    hand_info->hand[0] = 2;
-    hand_info->hand[1] = 4;
-    hand_info->hand[2] = 5;
-    hand_info->hand[3] = 6;
-    hand_info->hand[4] = 7;
-
+/*
+    hand_info->hand[0] = 7;
+    hand_info->hand[1] = 7;
+    hand_info->hand[2] = 9;
+    hand_info->hand[3] = 9;
+    hand_info->hand[4] = 9;
+*/
     sort_cards(hand_info->hand);
     get_hand_rank(hand_info);
 }
@@ -513,21 +513,22 @@ static void begin_playing(void) {
     display_rank(player.hand_rank);
 }
 
-static inline uint8_t cards_away_from_straight(const uint8_t hand[POKER_HAND_SIZE], bool *in_straight, uint8_t max_missing_amnt) {
-#if SORT_LOW_TO_HIGH
-    for (int8_t i = POKER_HAND_SIZE - 1; i >= POKER_HAND_SIZE - (max_missing_amnt + 1); i--)
-#else
-    for (uint8_t i = 0; i < (max_missing_amnt + 1); i++)
-#endif
-    {
+// Returns the index of the wrong card or POKER_HAND_SIZE if none
+static inline uint8_t is_one_card_away_from_straight(const uint8_t hand[POKER_HAND_SIZE]) {
+    for (uint8_t i = 0; i < 2; i++) {
         uint8_t missing = 0;
-        for (uint8_t k = 0; k < POKER_HAND_SIZE; k++) in_straight[k] = false;
-        // The card we're looking at is too small to be able to make a straight.
-        if (hand[i] < (MIN_CARD_VALUE + POKER_HAND_SIZE - 1)) continue;
+        bool in_straight[POKER_HAND_SIZE] = { false };
         in_straight[i] = true;
-        for (int16_t rank = hand[i] - 1; rank > hand[i] - POKER_HAND_SIZE; rank--) {
+#if SORT_LOW_TO_HIGH
+        if (hand[i] > (MAX_CARD_VALUE - POKER_HAND_SIZE + 1)) continue;
+        for (uint8_t rank = hand[i] + 1; rank < hand[i] + POKER_HAND_SIZE; rank++)
+#else
+        if (hand[i] < (MIN_CARD_VALUE + POKER_HAND_SIZE - 1)) continue;
+        for (int16_t rank = hand[i] - 1; rank > hand[i] - POKER_HAND_SIZE; rank--)
+#endif
+        {
             bool found_card = false;
-            for (uint8_t j = 0; j < POKER_HAND_SIZE; j++) {
+            for (uint8_t j = i + 1; j < POKER_HAND_SIZE; j++) {
                 if (!in_straight[j] && hand[j] == rank) {
                     in_straight[j] = true;
                     found_card = true;
@@ -535,13 +536,16 @@ static inline uint8_t cards_away_from_straight(const uint8_t hand[POKER_HAND_SIZ
                 }
             }
             if (!found_card) missing++;
-            if (missing > max_missing_amnt) break;
+            if (missing > 1)
+                break;
         }
-        if (missing <= max_missing_amnt) {
-            return missing;
+        if (missing == 1) {
+            for (uint8_t k = 0; k < POKER_HAND_SIZE; k++) {
+                if (!in_straight[k]) return k;
+            }
         }
     }
-    return POKER_HAND_SIZE + 1;
+    return POKER_HAND_SIZE;
 }
 
 static void opponent_decisions(hand_info_t *hand_info) {
@@ -560,13 +564,9 @@ static void opponent_decisions(hand_info_t *hand_info) {
         break;
     default:
     {
-        const uint8_t max_missing_for_straight = 1;
-        bool in_straight[POKER_HAND_SIZE];
-        uint8_t missing_for_straight = cards_away_from_straight(hand_info->hand, in_straight, max_missing_for_straight);
-        if (missing_for_straight <= max_missing_for_straight) {
-            for (uint8_t i = 0; i < POKER_HAND_SIZE; i++) {
-                if (!in_straight[i]) hand_info->cards_to_swap[i] = true;
-            }
+        uint8_t not_in_straight_idx = is_one_card_away_from_straight(hand_info->hand);
+        if (not_in_straight_idx != POKER_HAND_SIZE) {
+            hand_info->cards_to_swap[not_in_straight_idx] = true;
             break;
         }
         for (uint8_t i=0; i<POKER_HAND_SIZE; i++) {

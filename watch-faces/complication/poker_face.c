@@ -513,6 +513,46 @@ static void begin_playing(void) {
     display_rank(player.hand_rank);
 }
 
+// Returns the index of the wrong card or POKER_HAND_SIZE if none
+static inline uint8_t is_one_card_away_from_straight(const uint8_t hand[POKER_HAND_SIZE]) {
+#if SORT_LOW_TO_HIGH
+    for (int8_t i = POKER_HAND_SIZE - 1; i >= POKER_HAND_SIZE - 2; i--)
+#else
+    for (uint8_t i = 0; i < 2; i++)
+#endif
+    {
+        uint8_t missing = 0;
+        // The card we're looking at is too small to be able to make a straight.
+        if (hand[i] < (MIN_CARD_VALUE + POKER_HAND_SIZE - 1)) continue;
+        bool in_straight[POKER_HAND_SIZE] = { false };
+        in_straight[i] = true;
+        for (int16_t rank = hand[i] - 1; rank > hand[i] - POKER_HAND_SIZE; rank--) {
+            bool found_card = false;
+#if SORT_LOW_TO_HIGH
+            for (int8_t j = i - 1; j >= 0; j--)
+#else
+            for (uint8_t j = i + 1; j < POKER_HAND_SIZE; j++)
+#endif
+            {
+                if (!in_straight[j] && hand[j] == rank) {
+                    in_straight[j] = true;
+                    found_card = true;
+                    break;
+                }
+            }
+            if (!found_card) missing++;
+            if (missing > 1)
+                break;
+        }
+        if (missing == 1) {
+            for (uint8_t k = 0; k < POKER_HAND_SIZE; k++) {
+                if (!in_straight[k]) return k;
+            }
+        }
+    }
+    return POKER_HAND_SIZE;
+}
+
 static void opponent_decisions(hand_info_t *hand_info) {
     switch (hand_info->hand_rank)
     {
@@ -527,6 +567,15 @@ static void opponent_decisions(hand_info_t *hand_info) {
             }
         }
         break;
+    case PO_HIGH_CARD:
+    {
+        uint8_t not_in_straight_idx = is_one_card_away_from_straight(hand_info->hand);
+        if (not_in_straight_idx != POKER_HAND_SIZE) {
+            hand_info->cards_to_swap[not_in_straight_idx] = true;
+            break;
+        }
+    }
+    // fall through
     default:
         for (uint8_t i=0; i<POKER_HAND_SIZE; i++) {
             if (!hand_info->hand_rank_cards[i] && hand_info->hand[i] < AI_MIN_CARD_KEEP) {
@@ -680,6 +729,31 @@ static inline void select_unrank_cards_to_swap(void) {
         }
     }
 }
+
+static inline void deselect_all_cards_to_swap(void) {
+    for (uint8_t i=0; i<POKER_HAND_SIZE; i++) {
+        if (player.cards_to_swap[i]) {
+            player.cards_to_swap[i] = false;
+            display_player_card_or_lifted_at_position(i);
+        }
+    }
+}
+
+static inline void select_cards_to_swap(void) {
+    bool  card_selected = false;
+    for (uint8_t i=0; i<POKER_HAND_SIZE; i++) {
+        if (player.cards_to_swap[i]) {
+            card_selected = true;
+            break;
+        }
+    }
+    if (card_selected) {
+        deselect_all_cards_to_swap();
+    } else {
+        select_unrank_cards_to_swap();
+    }
+}
+
 static void blink_selected_card(uint8_t subsecond) {
     if (player.selected_pos == POKER_HAND_SIZE) return;
     if (subsecond % 2) {
@@ -856,7 +930,7 @@ bool poker_face_loop(movement_event_t event, void *context) {
             break;
         case EVENT_ALARM_LONG_PRESS:
             if (game_state == PO_PLAYING && player.selected_pos == POKER_HAND_SIZE) {
-                select_unrank_cards_to_swap();
+                select_cards_to_swap();
             } else {
                 alarm_long_press_default(state);
             }
@@ -882,8 +956,8 @@ bool poker_face_loop(movement_event_t event, void *context) {
             alarm_long_press_default(state);
             break;
         case EVENT_LIGHT_LONG_PRESS:
-           if (game_state == PO_PLAYING) {
-                invert_all_swap_card();
+            if (game_state == PO_PLAYING && player.selected_pos == POKER_HAND_SIZE) {
+                select_cards_to_swap();
             } else {
                 light_long_press_default(state);
             }

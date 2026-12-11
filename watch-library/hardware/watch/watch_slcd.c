@@ -108,144 +108,82 @@ void watch_discover_lcd_type(void) {
 
 
 //! [slcd_var]
-struct dma_resource example_resource_abm;
 COMPILER_ALIGNED(16)
-DmacDescriptor example_descriptor_abm;
+static DmacDescriptor dma_abm_base_desc[1];
+
 COMPILER_ALIGNED(16)
-DmacDescriptor example_descriptor_abm1;
+static DmacDescriptor dma_abm_wrb_desc[1];
+
 COMPILER_ALIGNED(16)
-DmacDescriptor example_descriptor_abm2;
-COMPILER_ALIGNED(16)
-DmacDescriptor example_descriptor_abm3;
+static DmacDescriptor dma_abm_step1_desc;
+
 static bool dma_abm_configured = false;
 
-/* Automated Bit Mapping
- Format: [00,offset,data mask,data]
- data:[7-0]
- data mask:[15-8]
- offset:[21-16]
-*/
-/* Existing words 0–11 remain unchanged.
- * Add the actual words 12–15 from the ABM layout.
- */
-const uint32_t abm_matrix_string0[16] = {
-    0x00002f10, 0x00012211, 0x00022211,
-    0x00060f00, 0x00070000, 0x00080000,
-    0x000c0f80, 0x000d0088, 0x000e0088,
-    0x00124f10, 0x00134411, 0x00144411,
-    /* words 12–14: existing ABM data required */
-    0x00000000, 0x00000000, 0x00000000,
-    /* word 15: bit 2 off */
-    0x00000000
+/* Two ISDATA commands that ABM/DMA alternates each step.
+ * Must remain in SRAM for DMA access during STANDBY. */
+static uint32_t isdata_buf[2] = {
+    SLCD_ISDATA_OFF(8U) | SLCD_ISDATA_SDMASK(0xF0U) | SLCD_ISDATA_SDATA(0x00U),
+    SLCD_ISDATA_OFF(8U) | SLCD_ISDATA_SDMASK(0xF0U) | SLCD_ISDATA_SDATA(0x0FU),
 };
-
-const uint32_t abm_matrix_string1[16] = {
-    0x00002f10, 0x00012211, 0x00022211,
-    0x00060f80, 0x00070088, 0x00080088,
-    0x000c0f90, 0x000d0099, 0x000e0099,
-    0x00124f10, 0x00134411, 0x00144411,
-    /* words 12–14: existing ABM data required */
-    0x00000000, 0x00000000, 0x00000000,
-    /* word 15: bit 2 on */
-    0x00000004
-};
-
-const uint32_t abm_matrix_string2[16] = {
-    0x00002f90, 0x00012299, 0x00022299,
-    0x00060f10, 0x00070011, 0x00080011,
-    0x000c0f80, 0x000d0088, 0x000e0088,
-    0x00124f10, 0x00134411, 0x00144411,
-    /* words 12–14: existing ABM data required */
-    0x00000000, 0x00000000, 0x00000000,
-    /* word 15: bit 2 off */
-    0x00000000
-};
-
-const uint32_t abm_matrix_string3[16] = {
-    0x00002f10, 0x00012211, 0x00022211,
-    0x00060f00, 0x00070000, 0x00080000,
-    0x000c0f00, 0x000d0000, 0x000e0000,
-    0x00124f80, 0x00134488, 0x00144488,
-    /* words 12–14: existing ABM data required */
-    0x00000000, 0x00000000, 0x00000000,
-    /* word 15: bit 2 on */
-    0x00000004
-};
-
-#define ABM_MATRIX_SIZE (sizeof(abm_matrix_string0)/sizeof(uint32_t))
 
 bool configure_dma_abm(void)
 {
 	if (dma_abm_configured) return true;
-	struct dma_resource_config abm_config;
-	dma_get_config_defaults(&abm_config);
-	abm_config.peripheral_trigger = SLCD_DMAC_ID_ABMDRDY;
-	abm_config.trigger_action = DMA_TRIGGER_ACTION_BEAT;
-	abm_config.run_in_standby = true;
-	if( STATUS_OK != dma_allocate(&example_resource_abm, &abm_config)) {
-        return false;
-    }
 
-	struct dma_descriptor_config abm_descriptor_config;
-	dma_descriptor_get_config_defaults(&abm_descriptor_config);
+    MCLK->AHBMASK.reg |= MCLK_AHBMASK_DMAC;
 
-	abm_descriptor_config.beat_size = DMA_BEAT_SIZE_WORD;
-	abm_descriptor_config.src_increment_enable = true;
-	abm_descriptor_config.step_selection = DMA_STEPSEL_SRC;
-	abm_descriptor_config.dst_increment_enable = false;
-	abm_descriptor_config.block_transfer_count = ABM_MATRIX_SIZE;
-	abm_descriptor_config.source_address = (uint32_t)abm_matrix_string0
-											+ sizeof(abm_matrix_string0);
-	abm_descriptor_config.destination_address = (uint32_t)&SLCD->ISDATA.reg;
-	abm_descriptor_config.next_descriptor_address =  (uint32_t)&example_descriptor_abm1;
+    DMAC->CTRL.reg = 0;
+    DMAC->BASEADDR.reg = (uint32_t)dma_abm_base_desc;
+    DMAC->WRBADDR.reg = (uint32_t)dma_abm_wrb_desc;
+    DMAC->CTRL.reg = DMAC_CTRL_DMAENABLE | DMAC_CTRL_LVLEN0;
 
-	dma_descriptor_create(&example_descriptor_abm, &abm_descriptor_config);
+    DMAC->CHID.reg = DMAC_CHID_ID(0);
+    DMAC->CHCTRLB.reg = DMAC_CHCTRLB_TRIGSRC(SLCD_DMAC_ID_ABMDRDY)
+                      | DMAC_CHCTRLB_TRIGACT_BLOCK;
 
-	abm_descriptor_config.source_address = (uint32_t)abm_matrix_string1
-											+ sizeof(abm_matrix_string1);
-	abm_descriptor_config.next_descriptor_address =  (uint32_t)&example_descriptor_abm2;
-	dma_descriptor_create(&example_descriptor_abm1, &abm_descriptor_config);
+    dma_abm_base_desc[0].BTCTRL.reg = DMAC_BTCTRL_VALID
+                                    | DMAC_BTCTRL_BEATSIZE_WORD;
+    dma_abm_base_desc[0].BTCNT.reg = 1;
+    dma_abm_base_desc[0].SRCADDR.reg = (uint32_t)&isdata_buf[0];
+    dma_abm_base_desc[0].DSTADDR.reg = (uint32_t)&SLCD->ISDATA.reg;
+    dma_abm_base_desc[0].DESCADDR.reg = (uint32_t)&dma_abm_step1_desc;
 
-	abm_descriptor_config.source_address = (uint32_t)abm_matrix_string2
-											+ sizeof(abm_matrix_string2);
-	abm_descriptor_config.next_descriptor_address =  (uint32_t)&example_descriptor_abm3;
-	dma_descriptor_create(&example_descriptor_abm2, &abm_descriptor_config);
+    dma_abm_step1_desc.BTCTRL.reg = DMAC_BTCTRL_VALID
+                                  | DMAC_BTCTRL_BEATSIZE_WORD;
+    dma_abm_step1_desc.BTCNT.reg = 1;
+    dma_abm_step1_desc.SRCADDR.reg = (uint32_t)&isdata_buf[1];
+    dma_abm_step1_desc.DSTADDR.reg = (uint32_t)&SLCD->ISDATA.reg;
+    dma_abm_step1_desc.DESCADDR.reg = (uint32_t)&dma_abm_base_desc[0];
 
-	abm_descriptor_config.source_address = (uint32_t)abm_matrix_string3
-											+ sizeof(abm_matrix_string3);
-	abm_descriptor_config.next_descriptor_address =  (uint32_t)&example_descriptor_abm;
-	dma_descriptor_create(&example_descriptor_abm3, &abm_descriptor_config);
+    DMAC->CHCTRLA.reg = DMAC_CHCTRLA_ENABLE | DMAC_CHCTRLA_RUNSTDBY;
 
-	if( STATUS_OK != dma_add_descriptor(&example_resource_abm, &example_descriptor_abm)) {
-        return false;
-    }
-	if( STATUS_OK != dma_start_transfer_job(&example_resource_abm)) {
-        return false;
-    }
 	dma_abm_configured = true;
     return true;
 }
 
 void use_dma_abm(uint32_t duration)
 {
-    const enum slcd_frame_counter fc = SLCD_FRAME_COUNTER_0;
+    const enum slcd_frame_counter fc = SLCD_FRAME_COUNTER_1;
 	slcd_disable();
 	slcd_disable_automated_character();
-	SLCD->CTRLC.reg |= SLCD_CTRLC_CLEAR; //slcd_clear_display_memory();
-	//slcd_disable_frame_counter(SLCD_FRAME_COUNTER_2);
+    slcd_disable_automated_bit();
+
     slcd_set_frame_counter_enabled(fc, false);
-	slcd_set_automated_bit(ABM_MATRIX_SIZE,fc);
+    slcd_set_automated_bit(1, fc);
 
     if (duration <= _slcd_fc_min_ms_bypass) {
         slcd_configure_frame_counter(fc, (duration / (1000 / _slcd_framerate)) - 1, false);
     } else {
         slcd_configure_frame_counter(fc, ((duration / (1000 / _slcd_framerate)) / 8 - 1), true);
     }
-    slcd_set_frame_counter_enabled(fc, true);
-	//slcd_set_frame_counter(SLCD_FRAME_COUNTER_2,true,0x03);
-	//slcd_enable_frame_counter(SLCD_FRAME_COUNTER_2);
-	slcd_enable_automated_bit();
+
+    /* The working ABM sequence enables the SLCD before ABM and its frame
+     * counter. Enabling the counter while SLCD is disabled can leave ABM idle.
+     */
 	slcd_enable();
+    slcd_enable_automated_bit();
+    slcd_set_frame_counter_enabled(fc, true);
+    watch_set_indicator(WATCH_INDICATOR_LAP);
 }
 /*
 void watch_discover_lcd_type(void) {
@@ -356,9 +294,19 @@ watch_lcd_type_t watch_get_lcd_type(void) {
 }
 
 void watch_enable_display(void) {
-    // No need to do anything if the display is already enabled.
-    /// TODO: Wrap this in a gossamer call.
-    if (SLCD->CTRLA.bit.ENABLE) return;
+    if (SLCD->CTRLA.bit.ENABLE) {
+        if (_installed_display == WATCH_LCD_TYPE_UNKNOWN) {
+            watch_discover_lcd_type();
+        }
+
+        if (_installed_display == WATCH_LCD_TYPE_GSHOCK ||
+            _installed_display == WATCH_LCD_TYPE_CLASSIC) {
+            if (configure_dma_abm()) {
+                use_dma_abm(500);
+            }
+        }
+        return;
+    }
 
     watch_discover_lcd_type();
 
@@ -420,6 +368,13 @@ void watch_enable_display(void) {
     }
 
     slcd_enable();
+
+    if (_installed_display == WATCH_LCD_TYPE_GSHOCK ||
+        _installed_display == WATCH_LCD_TYPE_CLASSIC) {
+        if (configure_dma_abm()) {
+            use_dma_abm(500);
+        }
+    }
 }
 
 void watch_disable_display(void) {
@@ -501,8 +456,12 @@ void watch_start_indicator_blink_if_possible(watch_indicator_t indicator, uint32
 }
 
 void watch_stop_blink(void) {
-    slcd_set_frame_counter_enabled(0, false);
-    slcd_set_blink_enabled(false);
+    if (_installed_display == WATCH_LCD_TYPE_CUSTOM) {
+        slcd_set_frame_counter_enabled(0, false);
+        slcd_set_blink_enabled(false);
+    }
+    /* ABM is intentionally left running for classic and G-Shock displays,
+     * including while the CPU is in sleep/STANDBY mode. */
 }
 
 void watch_set_sleep_indicator_if_possible(void) {

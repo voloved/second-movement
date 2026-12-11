@@ -625,10 +625,7 @@ bool clock_face_loop(movement_event_t event, void *context) {
                     }
                 }
             }
-            bool config_worked = configure_dma_abm();
-            use_dma_abm(500);
-            // If config worked, SPLIT will be on
-            if (config_worked) watch_set_indicator(WATCH_INDICATOR_LAP);
+            // ABM blinks continuously and is started when the LCD is enabled.
             // fall-through
         case EVENT_TICK:
             current = movement_get_local_date_time();

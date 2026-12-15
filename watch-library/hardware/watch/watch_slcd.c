@@ -136,8 +136,20 @@ static uint32_t isdata_buf[2] = {
         SLCD_ISDATA_SDATA(TEST_PIXEL_BITMASK),
 };
 
+static void disable_dma_abm(void)
+{
+    DMAC->CHID.reg = DMAC_CHID_ID(0U);
+    DMAC->CHCTRLA.reg = 0U;
+    DMAC->CTRL.reg = 0U;
+    MCLK->AHBMASK.reg &= ~MCLK_AHBMASK_DMAC;
+    // Allow SRAM back-biasing again
+    PM->STDBYCFG.bit.BBIASHS = 1;
+    dma_abm_configured = false;
+}
+
 bool configure_dma_abm(void)
 {
+    if (dma_abm_configured) return true;
     const uint32_t expected_base_btctrl =
         DMAC_BTCTRL_VALID | DMAC_BTCTRL_BEATSIZE_WORD;
     const uint32_t expected_step_btctrl =
@@ -146,6 +158,7 @@ bool configure_dma_abm(void)
         DMAC_CHCTRLB_TRIGSRC(SLCD_DMAC_ID_ABMDRDY)
         | DMAC_CHCTRLB_TRIGACT_BLOCK;
 
+    PM->STDBYCFG.bit.BBIASHS = 0;
     /* Enable the DMAC bus clock and verify the write. */
     MCLK->AHBMASK.reg |= MCLK_AHBMASK_DMAC;
     if ((MCLK->AHBMASK.reg & MCLK_AHBMASK_DMAC) == 0U) {
@@ -298,7 +311,6 @@ void use_dma_abm(uint32_t duration)
     /* ABMEN must be set for ABMDRDY to request DMA transfers. */
     slcd_enable_automated_bit();
     slcd_set_frame_counter_enabled(fc, true);
-    watch_set_indicator(WATCH_INDICATOR_LAP);
 }
 
 /*
@@ -410,19 +422,9 @@ watch_lcd_type_t watch_get_lcd_type(void) {
 }
 
 void watch_enable_display(void) {
-    if (SLCD->CTRLA.bit.ENABLE) {
-        if (_installed_display == WATCH_LCD_TYPE_UNKNOWN) {
-            watch_discover_lcd_type();
-        }
-
-        if (_installed_display == WATCH_LCD_TYPE_GSHOCK ||
-            _installed_display == WATCH_LCD_TYPE_CLASSIC) {
-            if (configure_dma_abm()) {
-                use_dma_abm(500);
-            }
-        }
-        return;
-    }
+    // No need to do anything if the display is already enabled.
+    /// TODO: Wrap this in a gossamer call.
+    if (SLCD->CTRLA.bit.ENABLE) return;
 
     watch_discover_lcd_type();
 
@@ -484,13 +486,6 @@ void watch_enable_display(void) {
     }
 
     slcd_enable();
-
-    if (_installed_display == WATCH_LCD_TYPE_GSHOCK ||
-        _installed_display == WATCH_LCD_TYPE_CLASSIC) {
-        if (configure_dma_abm()) {
-            use_dma_abm(500);
-        }
-    }
 }
 
 void watch_disable_display(void) {
@@ -573,12 +568,10 @@ void watch_start_indicator_blink_if_possible(watch_indicator_t indicator, uint32
 }
 
 void watch_stop_blink(void) {
-    if (_installed_display == WATCH_LCD_TYPE_CUSTOM) {
-        slcd_set_frame_counter_enabled(0, false);
-        slcd_set_blink_enabled(false);
-    }
-    /* ABM is intentionally left running for classic and G-Shock displays,
-     * including while the CPU is in sleep/STANDBY mode. */
+    slcd_disable_automated_bit();
+    disable_dma_abm();
+    slcd_set_frame_counter_enabled(0, false);
+    slcd_set_blink_enabled(false);
 }
 
 void watch_set_sleep_indicator_if_possible(void) {
@@ -620,6 +613,7 @@ bool watch_sleep_animation_is_running(void) {
         return SLCD->SDATAL3.bit.SDATA & 1;
     } else if (_installed_display == WATCH_LCD_TYPE_GSHOCK) {
         // COM0, SEG12 contains the sun icon
+        if (dma_abm_configured) return true;
         return SLCD->SDATAL0.bit.SDATA & (1 << 12);
     } else {
         // CSREN indicates that the tick/tick animation is running

@@ -155,7 +155,6 @@ static int8_t _get_if_daytime(watch_date_time_t date_time, clock_rise_set_t *ris
 }
 
 static void clock_indicate(watch_indicator_t indicator, bool on) {
-    return;
     if (on) {
         watch_set_indicator(indicator);
     } else {
@@ -586,13 +585,13 @@ void clock_face_setup(uint8_t watch_face_index, void ** context_ptr) {
 void clock_face_activate(void *context) {
     clock_state_t *state = (clock_state_t *) context;
 
-    //clock_stop_tick_tock_animation();
+    clock_stop_tick_tock_animation();
 
     clock_indicate_time_signal(state);
     clock_indicate_alarm();
     clock_indicate_24h();
 
-    //watch_set_colon();
+    watch_set_colon();
     clock_indicate(WATCH_INDICATOR_BOX_DASH, false);
 
     // this ensures that none of the timestamp fields will match, so we can re-render them all.
@@ -604,13 +603,20 @@ void clock_face_activate(void *context) {
     }
 }
 
+static bool hi = false;
+
 bool clock_face_loop(movement_event_t event, void *context) {
     clock_state_t *state = (clock_state_t *) context;
     watch_date_time_t current;
 
     switch (event.event_type) {
         case EVENT_LOW_ENERGY_UPDATE:
+            if (hi) {
+            clock_stop_tick_tock_animation();
+            }else{
             clock_start_tick_tock_animation();
+            }
+            hi = !hi;
             // We don't show steps in sleep mode because they can't update in sleep mode. We show the date instead.
             clock_display_low_energy(movement_get_local_date_time());
             break;
@@ -625,7 +631,6 @@ bool clock_face_loop(movement_event_t event, void *context) {
                     }
                 }
             }
-            // ABM blinks continuously and is started when the LCD is enabled.
             // fall-through
         case EVENT_TICK:
             current = movement_get_local_date_time();

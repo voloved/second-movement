@@ -44,26 +44,21 @@ static uint16_t _slcd_fc_min_ms_bypass = 0;
 static watch_lcd_type_t _installed_display = WATCH_LCD_TYPE_UNKNOWN;
 
 #if defined(_SAML22_)
-#define COLON_ANIMATION_FRAME_COUNTER 2
-#define COLON_ANIMATION_ABM_WRITES_PER_STATE 1
-#define COLON_ANIMATION_DMA_TRANSFER_COUNT 2
+#define COLON_ANIMATION_ABM_WRITES_PER_STATE 2
+#define COLON_ANIMATION_DMA_TRANSFER_COUNT 4
+
 #define COLON_ANIMATION_ISDATA_OFFSET 15u
 #define COLON_ANIMATION_COLON_BIT 2u
+// Keep the tested direct-write mask: set mask bits preserve all other segments.
+#define COLON_ANIMATION_ISDATA_MASK ((uint8_t)~(1U << COLON_ANIMATION_COLON_BIT))
 
 static gossamer_dma_job_t _colon_animation_dma_job;
 static uint32_t _colon_animation_dma_data[COLON_ANIMATION_DMA_TRANSFER_COUNT] __attribute__((aligned(4)));
 static bool _colon_animation_dma_ready;
 static bool _colon_animation_dma_attempted;
-static bool _colon_animation_dma_started;
 static bool _colon_animation_active;
 
-static bool _setup_abm_dma(uint8_t isdata_offset, uint8_t segment_bit) {
-    uint8_t segment_mask = 1U << segment_bit;
-    uint32_t isdata_base = (isdata_offset << SLCD_ISDATA_OFF_Pos) |
-                           (((uint8_t)~segment_mask) << SLCD_ISDATA_SDMASK_Pos);
-    _colon_animation_dma_data[0] = isdata_base | segment_mask;
-    _colon_animation_dma_data[1] = isdata_base;
-
+static bool _setup_colon_animation_dma(void) {
     if (_colon_animation_dma_ready) return true;
     if (_colon_animation_dma_attempted) return false;
     _colon_animation_dma_attempted = true;
@@ -74,93 +69,72 @@ static bool _setup_abm_dma(uint8_t isdata_offset, uint8_t segment_bit) {
         return false;
     }
 
-    for (uint8_t state = 0; state < COLON_ANIMATION_DMA_TRANSFER_COUNT; state++) {
-        if (dma_add_descriptor(&_colon_animation_dma_job, &_colon_animation_dma_data[state],
-                               (void *)&SLCD->ISDATA.reg, COLON_ANIMATION_ABM_WRITES_PER_STATE,
-                               DMA_BEAT_SIZE_WORD, DMA_INCREMENT_SOURCE, DMA_STEPSIZE_1,
-                               DMA_STEPSEL_SOURCE, DMA_BLOCK_ACTION_NONE) == NULL) {
-            return false;
-        }
+    uint32_t isdata_base = (COLON_ANIMATION_ISDATA_OFFSET << SLCD_ISDATA_OFF_Pos) |
+                           (COLON_ANIMATION_ISDATA_MASK << SLCD_ISDATA_SDMASK_Pos);
+    uint32_t colon_bit = 1U << COLON_ANIMATION_COLON_BIT;
+    for (uint8_t i = 0; i < COLON_ANIMATION_DMA_TRANSFER_COUNT; i++) {
+        bool colon_on = i < COLON_ANIMATION_DMA_TRANSFER_COUNT / 2;
+        _colon_animation_dma_data[i] = isdata_base | (colon_on ? colon_bit : 0U);
     }
+
+    if (dma_add_descriptor(&_colon_animation_dma_job, _colon_animation_dma_data, (void *)&SLCD->ISDATA.reg,
+                           COLON_ANIMATION_DMA_TRANSFER_COUNT, DMA_BEAT_SIZE_WORD, DMA_INCREMENT_SOURCE,
+                           DMA_STEPSIZE_1, DMA_STEPSEL_SOURCE) == NULL) {
+        return false;
+    }
+    if (!dma_start_job(&_colon_animation_dma_job)) {
+        return false;
+    }
+    PM->STDBYCFG.bit.BBIASHS = 0;
     _colon_animation_dma_ready = true;
     return true;
 }
 
 static bool _start_colon_animation(uint32_t duration) {
+    if (!_setup_colon_animation_dma()) return false;
     SLCD->CTRLC.bit.ABMEN = 0;
-    SLCD->CTRLC.bit.ACMEN = 0;
-    slcd_set_frame_counter_enabled(COLON_ANIMATION_FRAME_COUNTER, false);
-    if (!_setup_abm_dma(COLON_ANIMATION_ISDATA_OFFSET, COLON_ANIMATION_COLON_BIT)) return false;
+    slcd_set_frame_counter_enabled(0, false);
     slcd_disable();
 
-    uint32_t toggle_interval_ms = duration / 2U + (duration % 2U != 0);
-    if (toggle_interval_ms == 0) toggle_interval_ms = 1;
-    bool prescale = toggle_interval_ms > _slcd_fc_min_ms_bypass;
-    uint32_t prescaler = prescale ? 8U : 1U;
-    uint32_t frame_count = (toggle_interval_ms * _slcd_framerate + 500U * prescaler) /
-                           (1000U * prescaler);
-    if (frame_count == 0) frame_count = 1;
-    if (frame_count > 32) frame_count = 32;
-
-    slcd_configure_frame_counter(COLON_ANIMATION_FRAME_COUNTER, frame_count - 1U, prescale);
-    SLCD->ABMCFG.bit.FCS = COLON_ANIMATION_FRAME_COUNTER;
+    if (duration <= _slcd_fc_min_ms_bypass) {
+        slcd_configure_frame_counter(0, (duration / (1000 / _slcd_framerate)) - 1, false);
+    } else {
+        slcd_configure_frame_counter(0, ((duration / (1000 / _slcd_framerate)) / 8 - 1), true);
+    }
+    SLCD->ABMCFG.bit.FCS = 0;
     SLCD->ABMCFG.bit.SIZE = COLON_ANIMATION_ABM_WRITES_PER_STATE;
     slcd_enable();
 
-    if (!_colon_animation_dma_started) {
-        if (!dma_start_job(&_colon_animation_dma_job)) return false;
-        _colon_animation_dma_started = true;
-    }
-
     watch_set_colon();
     _colon_animation_active = true;
-    slcd_set_frame_counter_enabled(COLON_ANIMATION_FRAME_COUNTER, true);
+    SLCD->CTRLC.bit.ABMEN = 1;
+    slcd_set_frame_counter_enabled(0, true);
     SLCD->CTRLC.bit.ABMEN = 1;
     return true;
+}
+
+static void disable_dma_abm(void)
+{
+    DMAC->CHID.reg = DMAC_CHID_ID(0U);
+    DMAC->CHCTRLA.reg = 0U;
+    DMAC->CTRL.reg = 0U;
+    MCLK->AHBMASK.reg &= ~MCLK_AHBMASK_DMAC;
+    // Allow SRAM back-biasing again
+    PM->STDBYCFG.bit.BBIASHS = 1;
+    _colon_animation_dma_ready = false;
+    _colon_animation_dma_attempted = false;
 }
 
 static void _stop_colon_animation(bool leave_on) {
     if (!_colon_animation_active) return;
 
     SLCD->CTRLC.bit.ABMEN = 0;
-    slcd_set_frame_counter_enabled(COLON_ANIMATION_FRAME_COUNTER, false);
+    slcd_set_frame_counter_enabled(0, false);
     _colon_animation_active = false;
+    disable_dma_abm();
     if (leave_on) watch_set_colon();
 }
-
 #endif
-
-
-
-
-#define TEST_PIXEL_OFF       15u
-#define TEST_PIXEL_BIT       2u
-#define TEST_PIXEL_BITMASK   (1u << TEST_PIXEL_BIT)
-static bool joop = false;
-
-/*
- * This assumes SDMASK bit 1 means "mask/preserve" and bit 0 means
- * "allow update". Confirm this polarity in the ISDATA register description.
- */
-#define TEST_PIXEL_SDMASK    ((uint8_t)~TEST_PIXEL_BITMASK)
-
-static uint32_t test_pixel_word(bool on)
-{
-    return SLCD_ISDATA_OFF(TEST_PIXEL_OFF) |
-           SLCD_ISDATA_SDMASK(TEST_PIXEL_SDMASK) |
-           SLCD_ISDATA_SDATA(on ? TEST_PIXEL_BITMASK : 0u);
-}
-
-void test_pixel_write(void)
-{
-    REG_SLCD_ISDATA = test_pixel_word(joop);
-    joop = !joop;
-}
-
-void sum_init_bs(void) {
-    SLCD->CTRLC.bit.ABMEN = 0;
-    slcd_set_frame_counter_enabled(COLON_ANIMATION_FRAME_COUNTER, false);
-}
 
 /// NOTE: The function below was commented out because LCD autodetection proved unreliable.
 /// While I would love to fix it, I can't figure it out in time for the product launch.
@@ -524,6 +498,7 @@ bool watch_sleep_animation_is_running(void) {
         // COM3, SEG0 contains the half moon icon
         return SLCD->SDATAL3.bit.SDATA & 1;
     } else if (_installed_display == WATCH_LCD_TYPE_GSHOCK) {
+        return _colon_animation_active;
         // COM0, SEG12 contains the sun icon
         return SLCD->SDATAL0.bit.SDATA & (1 << 12);
     } else {

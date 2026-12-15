@@ -37,8 +37,8 @@ void _watch_init(void) {
     HAL_GPIO_SWCLK_pmuxdis();
     HAL_GPIO_SWCLK_off();
 
-    // RAM should be back-biased in STANDBY
-    PM->STDBYCFG.bit.BBIASHS = 1;
+    // RAM should not be back-biased in STANDBY due to ABM
+    PM->STDBYCFG.bit.BBIASHS = 0;
 
     // Use switching regulator for lower power consumption.
     SUPC->VREG.bit.SEL = 1;

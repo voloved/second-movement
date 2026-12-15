@@ -121,70 +121,186 @@ static bool dma_abm_configured = false;
 
 /* Two ISDATA commands that ABM/DMA alternates each step.
  * Must remain in SRAM for DMA access during STANDBY. */
+#define TEST_PIXEL_OFF       15u
+#define TEST_PIXEL_BIT       2u
+#define TEST_PIXEL_BITMASK   (1u << TEST_PIXEL_BIT)
+#define TEST_PIXEL_SDMASK    ((uint8_t)~TEST_PIXEL_BITMASK)
+
 static uint32_t isdata_buf[2] = {
-    SLCD_ISDATA_OFF(8U) | SLCD_ISDATA_SDMASK(0xF0U) | SLCD_ISDATA_SDATA(0x00U),
-    SLCD_ISDATA_OFF(8U) | SLCD_ISDATA_SDMASK(0xF0U) | SLCD_ISDATA_SDATA(0x0FU),
+    SLCD_ISDATA_OFF(TEST_PIXEL_OFF) |
+        SLCD_ISDATA_SDMASK(TEST_PIXEL_SDMASK) |
+        SLCD_ISDATA_SDATA(0u),
+
+    SLCD_ISDATA_OFF(TEST_PIXEL_OFF) |
+        SLCD_ISDATA_SDMASK(TEST_PIXEL_SDMASK) |
+        SLCD_ISDATA_SDATA(TEST_PIXEL_BITMASK),
 };
 
 bool configure_dma_abm(void)
 {
-	if (dma_abm_configured) return true;
+    const uint32_t expected_base_btctrl =
+        DMAC_BTCTRL_VALID | DMAC_BTCTRL_BEATSIZE_WORD;
+    const uint32_t expected_step_btctrl =
+        DMAC_BTCTRL_VALID | DMAC_BTCTRL_BEATSIZE_WORD;
+    const uint32_t expected_chctrlb =
+        DMAC_CHCTRLB_TRIGSRC(SLCD_DMAC_ID_ABMDRDY)
+        | DMAC_CHCTRLB_TRIGACT_BLOCK;
 
+    /* Enable the DMAC bus clock and verify the write. */
     MCLK->AHBMASK.reg |= MCLK_AHBMASK_DMAC;
+    if ((MCLK->AHBMASK.reg & MCLK_AHBMASK_DMAC) == 0U) {
+        return false;
+    }
 
-    DMAC->CTRL.reg = 0;
+    /* Disable DMAC before programming its descriptor base addresses. */
+    DMAC->CTRL.reg = 0U;
+    if ((DMAC->CTRL.reg & DMAC_CTRL_DMAENABLE) != 0U) {
+        return false;
+    }
+
     DMAC->BASEADDR.reg = (uint32_t)dma_abm_base_desc;
+    if (DMAC->BASEADDR.reg != (uint32_t)dma_abm_base_desc) {
+        return false;
+    }
+
     DMAC->WRBADDR.reg = (uint32_t)dma_abm_wrb_desc;
-    DMAC->CTRL.reg = DMAC_CTRL_DMAENABLE | DMAC_CTRL_LVLEN0;
+    if (DMAC->WRBADDR.reg != (uint32_t)dma_abm_wrb_desc) {
+        return false;
+    }
 
-    DMAC->CHID.reg = DMAC_CHID_ID(0);
-    DMAC->CHCTRLB.reg = DMAC_CHCTRLB_TRIGSRC(SLCD_DMAC_ID_ABMDRDY)
-                      | DMAC_CHCTRLB_TRIGACT_BLOCK;
-
-    dma_abm_base_desc[0].BTCTRL.reg = DMAC_BTCTRL_VALID
-                                    | DMAC_BTCTRL_BEATSIZE_WORD;
-    dma_abm_base_desc[0].BTCNT.reg = 1;
+    /*
+     * Initialize descriptors before enabling the DMAC channel.
+     * The two descriptors each transfer one fixed-source word and link
+     * to each other.
+     */
+    dma_abm_base_desc[0].BTCTRL.reg = expected_base_btctrl;
+    dma_abm_base_desc[0].BTCNT.reg = 1U;
     dma_abm_base_desc[0].SRCADDR.reg = (uint32_t)&isdata_buf[0];
     dma_abm_base_desc[0].DSTADDR.reg = (uint32_t)&SLCD->ISDATA.reg;
     dma_abm_base_desc[0].DESCADDR.reg = (uint32_t)&dma_abm_step1_desc;
 
-    dma_abm_step1_desc.BTCTRL.reg = DMAC_BTCTRL_VALID
-                                  | DMAC_BTCTRL_BEATSIZE_WORD;
-    dma_abm_step1_desc.BTCNT.reg = 1;
+    if (dma_abm_base_desc[0].BTCTRL.reg != expected_base_btctrl ||
+        dma_abm_base_desc[0].BTCNT.reg != 1U ||
+        dma_abm_base_desc[0].SRCADDR.reg != (uint32_t)&isdata_buf[0] ||
+        dma_abm_base_desc[0].DSTADDR.reg != (uint32_t)&SLCD->ISDATA.reg ||
+        dma_abm_base_desc[0].DESCADDR.reg != (uint32_t)&dma_abm_step1_desc) {
+        return false;
+    }
+
+    dma_abm_step1_desc.BTCTRL.reg = expected_step_btctrl;
+    dma_abm_step1_desc.BTCNT.reg = 1U;
     dma_abm_step1_desc.SRCADDR.reg = (uint32_t)&isdata_buf[1];
     dma_abm_step1_desc.DSTADDR.reg = (uint32_t)&SLCD->ISDATA.reg;
     dma_abm_step1_desc.DESCADDR.reg = (uint32_t)&dma_abm_base_desc[0];
 
+    if (dma_abm_step1_desc.BTCTRL.reg != expected_step_btctrl ||
+        dma_abm_step1_desc.BTCNT.reg != 1U ||
+        dma_abm_step1_desc.SRCADDR.reg != (uint32_t)&isdata_buf[1] ||
+        dma_abm_step1_desc.DSTADDR.reg != (uint32_t)&SLCD->ISDATA.reg ||
+        dma_abm_step1_desc.DESCADDR.reg != (uint32_t)&dma_abm_base_desc[0]) {
+        return false;
+    }
+
+    /* Select channel 0 and ensure it is disabled before configuration. */
+    DMAC->CHID.reg = DMAC_CHID_ID(0U);
+    if (DMAC->CHID.reg != DMAC_CHID_ID(0U)) {
+        return false;
+    }
+
+    DMAC->CHCTRLA.reg = 0U;
+    if ((DMAC->CHCTRLA.reg & DMAC_CHCTRLA_ENABLE) != 0U) {
+        return false;
+    }
+
+    /* Configure ABM data-ready as a block trigger. */
+    DMAC->CHCTRLB.reg = expected_chctrlb;
+    if (DMAC->CHCTRLB.reg != expected_chctrlb) {
+        return false;
+    }
+
+    /* Enable priority level 0 and the DMAC. */
+    DMAC->CTRL.reg = DMAC_CTRL_LVLEN0;
+    if ((DMAC->CTRL.reg & DMAC_CTRL_LVLEN0) == 0U ||
+        (DMAC->CTRL.reg & DMAC_CTRL_DMAENABLE) != 0U) {
+        return false;
+    }
+
+    DMAC->CTRL.reg |= DMAC_CTRL_DMAENABLE;
+    if ((DMAC->CTRL.reg & DMAC_CTRL_DMAENABLE) == 0U) {
+        return false;
+    }
+
+    /* Enable channel 0, including Standby operation. */
+    DMAC->CHID.reg = DMAC_CHID_ID(0U);
     DMAC->CHCTRLA.reg = DMAC_CHCTRLA_ENABLE | DMAC_CHCTRLA_RUNSTDBY;
 
-	dma_abm_configured = true;
+    if ((DMAC->CHCTRLA.reg &
+         (DMAC_CHCTRLA_ENABLE | DMAC_CHCTRLA_RUNSTDBY)) !=
+        (DMAC_CHCTRLA_ENABLE | DMAC_CHCTRLA_RUNSTDBY)) {
+        return false;
+    }
+
+    /*
+     * A transfer error cannot be checked here as no ABM trigger has occurred
+     * yet. Check CHINTFLAG.TERR after ABM and the selected frame counter start.
+     */
+    DMAC->CHID.reg = DMAC_CHID_ID(0U);
+    if ((DMAC->CHINTFLAG.reg & DMAC_CHINTFLAG_TERR) != 0U) {
+        return false;
+    }
+
+    dma_abm_configured = true;
     return true;
 }
 
 void use_dma_abm(uint32_t duration)
 {
-    const enum slcd_frame_counter fc = SLCD_FRAME_COUNTER_1;
+    const enum slcd_frame_counter fc = SLCD_FRAME_COUNTER_2;
+    uint32_t frame_period_ms;
+    uint32_t overflow_count;
+    if (_slcd_framerate == 0U) {
+        return;
+    }
+
+    frame_period_ms = 1000U / _slcd_framerate;
+    if (frame_period_ms == 0U) {
+        return;
+    }
+
 	slcd_disable();
 	slcd_disable_automated_character();
     slcd_disable_automated_bit();
 
     slcd_set_frame_counter_enabled(fc, false);
-    slcd_set_automated_bit(1, fc);
+
+    /* One ISDATA word is transferred for each ABM step. */
+    slcd_set_automated_bit(1U, fc);
 
     if (duration <= _slcd_fc_min_ms_bypass) {
-        slcd_configure_frame_counter(fc, (duration / (1000 / _slcd_framerate)) - 1, false);
+        overflow_count = duration / frame_period_ms;
+        if (overflow_count == 0U) {
+            overflow_count = 1U;
+        }
+        slcd_configure_frame_counter(fc, overflow_count - 1U, false);
     } else {
-        slcd_configure_frame_counter(fc, ((duration / (1000 / _slcd_framerate)) / 8 - 1), true);
+        overflow_count = duration / frame_period_ms / 8U;
+        if (overflow_count == 0U) {
+            overflow_count = 1U;
+        }
+        slcd_configure_frame_counter(fc, overflow_count - 1U, true);
     }
 
     /* The working ABM sequence enables the SLCD before ABM and its frame
      * counter. Enabling the counter while SLCD is disabled can leave ABM idle.
      */
 	slcd_enable();
+
+    /* ABMEN must be set for ABMDRDY to request DMA transfers. */
     slcd_enable_automated_bit();
     slcd_set_frame_counter_enabled(fc, true);
     watch_set_indicator(WATCH_INDICATOR_LAP);
 }
+
 /*
 void watch_discover_lcd_type(void) {
     #if defined(FORCE_CUSTOM_LCD_TYPE)
@@ -450,8 +566,9 @@ void watch_start_indicator_blink_if_possible(watch_indicator_t indicator, uint32
         slcd_enable();
     }
     else {
-        configure_dma_abm();
-        use_dma_abm(duration);
+        if (configure_dma_abm()) {
+            use_dma_abm(duration);
+        }
     }
 }
 

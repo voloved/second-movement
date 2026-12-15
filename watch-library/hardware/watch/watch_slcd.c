@@ -114,9 +114,6 @@ static DmacDescriptor dma_abm_base_desc[1];
 COMPILER_ALIGNED(16)
 static DmacDescriptor dma_abm_wrb_desc[1];
 
-COMPILER_ALIGNED(16)
-static DmacDescriptor dma_abm_step1_desc;
-
 static bool dma_abm_configured = false;
 
 /* Two ISDATA commands that ABM/DMA alternates each step.
@@ -150,13 +147,11 @@ static void disable_dma_abm(void)
 bool configure_dma_abm(void)
 {
     if (dma_abm_configured) return true;
-    const uint32_t expected_base_btctrl =
-        DMAC_BTCTRL_VALID | DMAC_BTCTRL_BEATSIZE_WORD;
-    const uint32_t expected_step_btctrl =
-        DMAC_BTCTRL_VALID | DMAC_BTCTRL_BEATSIZE_WORD;
+    const uint32_t expected_btctrl =
+        DMAC_BTCTRL_VALID | DMAC_BTCTRL_BEATSIZE_WORD | DMAC_BTCTRL_SRCINC;
     const uint32_t expected_chctrlb =
         DMAC_CHCTRLB_TRIGSRC(SLCD_DMAC_ID_ABMDRDY)
-        | DMAC_CHCTRLB_TRIGACT_BLOCK;
+        | DMAC_CHCTRLB_TRIGACT_BEAT;
 
     PM->STDBYCFG.bit.BBIASHS = 0;
     /* Enable the DMAC bus clock and verify the write. */
@@ -180,52 +175,33 @@ bool configure_dma_abm(void)
     if (DMAC->WRBADDR.reg != (uint32_t)dma_abm_wrb_desc) {
         return false;
     }
-
-    /*
-     * Initialize descriptors before enabling the DMAC channel.
-     * The two descriptors each transfer one fixed-source word and link
-     * to each other.
-     */
-    dma_abm_base_desc[0].BTCTRL.reg = expected_base_btctrl;
-    dma_abm_base_desc[0].BTCNT.reg = 1U;
-    dma_abm_base_desc[0].SRCADDR.reg = (uint32_t)&isdata_buf[0];
+    // Configure the single descriptor.
+    dma_abm_base_desc[0].BTCTRL.reg = expected_btctrl;
+    dma_abm_base_desc[0].BTCNT.reg = 2U;
+    dma_abm_base_desc[0].SRCADDR.reg = (uint32_t)&isdata_buf[2];
     dma_abm_base_desc[0].DSTADDR.reg = (uint32_t)&SLCD->ISDATA.reg;
-    dma_abm_base_desc[0].DESCADDR.reg = (uint32_t)&dma_abm_step1_desc;
 
-    if (dma_abm_base_desc[0].BTCTRL.reg != expected_base_btctrl ||
-        dma_abm_base_desc[0].BTCNT.reg != 1U ||
-        dma_abm_base_desc[0].SRCADDR.reg != (uint32_t)&isdata_buf[0] ||
+    // Link descriptor to itself for continuous animation.
+    dma_abm_base_desc[0].DESCADDR.reg = (uint32_t)&dma_abm_base_desc[0];
+
+    // Verify descriptor configuration.
+    if (dma_abm_base_desc[0].BTCTRL.reg != expected_btctrl ||
+        dma_abm_base_desc[0].BTCNT.reg != 2U ||
+        dma_abm_base_desc[0].SRCADDR.reg != (uint32_t)&isdata_buf[2] ||
         dma_abm_base_desc[0].DSTADDR.reg != (uint32_t)&SLCD->ISDATA.reg ||
-        dma_abm_base_desc[0].DESCADDR.reg != (uint32_t)&dma_abm_step1_desc) {
+        dma_abm_base_desc[0].DESCADDR.reg !=
+            (uint32_t)&dma_abm_base_desc[0])
         return false;
-    }
 
-    dma_abm_step1_desc.BTCTRL.reg = expected_step_btctrl;
-    dma_abm_step1_desc.BTCNT.reg = 1U;
-    dma_abm_step1_desc.SRCADDR.reg = (uint32_t)&isdata_buf[1];
-    dma_abm_step1_desc.DSTADDR.reg = (uint32_t)&SLCD->ISDATA.reg;
-    dma_abm_step1_desc.DESCADDR.reg = (uint32_t)&dma_abm_base_desc[0];
-
-    if (dma_abm_step1_desc.BTCTRL.reg != expected_step_btctrl ||
-        dma_abm_step1_desc.BTCNT.reg != 1U ||
-        dma_abm_step1_desc.SRCADDR.reg != (uint32_t)&isdata_buf[1] ||
-        dma_abm_step1_desc.DSTADDR.reg != (uint32_t)&SLCD->ISDATA.reg ||
-        dma_abm_step1_desc.DESCADDR.reg != (uint32_t)&dma_abm_base_desc[0]) {
-        return false;
-    }
-
-    /* Select channel 0 and ensure it is disabled before configuration. */
+    // Configure DMA channel 0.
     DMAC->CHID.reg = DMAC_CHID_ID(0U);
-    if (DMAC->CHID.reg != DMAC_CHID_ID(0U)) {
-        return false;
-    }
 
     DMAC->CHCTRLA.reg = 0U;
     if ((DMAC->CHCTRLA.reg & DMAC_CHCTRLA_ENABLE) != 0U) {
         return false;
     }
 
-    /* Configure ABM data-ready as a block trigger. */
+    // One beat per ABMDRDY trigger.
     DMAC->CHCTRLB.reg = expected_chctrlb;
     if (DMAC->CHCTRLB.reg != expected_chctrlb) {
         return false;
@@ -253,10 +229,7 @@ bool configure_dma_abm(void)
         return false;
     }
 
-    /*
-     * A transfer error cannot be checked here as no ABM trigger has occurred
-     * yet. Check CHINTFLAG.TERR after ABM and the selected frame counter start.
-     */
+    // Check for transfer errors.
     DMAC->CHID.reg = DMAC_CHID_ID(0U);
     if ((DMAC->CHINTFLAG.reg & DMAC_CHINTFLAG_TERR) != 0U) {
         return false;
@@ -613,7 +586,7 @@ bool watch_sleep_animation_is_running(void) {
         return SLCD->SDATAL3.bit.SDATA & 1;
     } else if (_installed_display == WATCH_LCD_TYPE_GSHOCK) {
         // COM0, SEG12 contains the sun icon
-        if (dma_abm_configured) return true;
+        return dma_abm_configured;
         return SLCD->SDATAL0.bit.SDATA & (1 << 12);
     } else {
         // CSREN indicates that the tick/tick animation is running

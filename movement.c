@@ -1191,6 +1191,14 @@ void movement_toggle_using_thermistor(void) {
     }
 }
 
+bool movement_get_blink_in_sleep(void) {
+    return movement_state.settings.blink_in_sleep;
+}
+
+void movement_set_blink_in_sleep(bool value) {
+    movement_state.settings.blink_in_sleep = value;
+}
+
 bool movement_wake_on_motion_allowed(void) {
     return MOVEMENT_WAKE_ON_MOTION && movement_state.has_lis2dw;
 }

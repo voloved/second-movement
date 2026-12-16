@@ -28,12 +28,10 @@
 #include "pins.h"
 #include "watch_slcd.h"
 #include "watch_common_display.h"
+#include "movement.h"
 #include "slcd.h"
 #include "tc.h"
 #include "adc.h"
-#if defined(_SAML22_)
-#include "dma.h"
-#endif
 
  //////////////////////////////////////////////////////////////////////////////////////////
 // Segmented Display
@@ -43,10 +41,17 @@ static uint16_t _slcd_fc_min_ms_bypass = 0;
 
 static watch_lcd_type_t _installed_display = WATCH_LCD_TYPE_UNKNOWN;
 
-#if defined(_SAML22_)
+#if MOVEMENT_BLINK_IN_SLEEP
+#include "dma.h"
 
+#if defined(FORCE_GSHOCK_LCD_TYPE)
 #define COLON_ANIMATION_ISDATA_OFFSET 15u
 #define COLON_ANIMATION_COLON_BIT 2u
+#elif defined(FORCE_CLASSIC_LCD_TYPE)
+#define COLON_ANIMATION_ISDATA_OFFSET 8u
+#define COLON_ANIMATION_COLON_BIT 0u
+#endif
+
 // Keep the tested direct-write mask: set mask bits preserve all other segments.
 #define COLON_ANIMATION_ISDATA_MASK ((uint8_t)~(1U << COLON_ANIMATION_COLON_BIT))
 
@@ -87,7 +92,6 @@ static bool _setup_colon_animation_dma(void) {
 
 static bool _start_colon_animation(uint32_t duration) {
     if (!_setup_colon_animation_dma()) return false;
-    SLCD->CTRLC.bit.ABMEN = 0;
     slcd_set_frame_counter_enabled(0, false);
     slcd_disable();
 
@@ -104,7 +108,6 @@ static bool _start_colon_animation(uint32_t duration) {
     _colon_animation_active = true;
     SLCD->CTRLC.bit.ABMEN = 1;
     slcd_set_frame_counter_enabled(0, true);
-    SLCD->CTRLC.bit.ABMEN = 1;
     return true;
 }
 
@@ -121,13 +124,26 @@ static void disable_dma_abm(void)
 }
 
 static void _stop_colon_animation(bool leave_on) {
-    if (!_colon_animation_active) return;
-
-    SLCD->CTRLC.bit.ABMEN = 0;
-    slcd_set_frame_counter_enabled(0, false);
-    _colon_animation_active = false;
-    disable_dma_abm();
+    if (_colon_animation_active) {
+        SLCD->CTRLC.bit.ABMEN = 0;
+        slcd_set_frame_counter_enabled(0, false);
+        _colon_animation_active = false;
+    }
+    if (_colon_animation_dma_ready) {
+        disable_dma_abm();
+    }
     if (leave_on) watch_set_colon();
+}
+#else
+static const bool _colon_animation_active = false;
+
+static bool _start_colon_animation(uint32_t duration) {
+    (void)duration;
+    return false;
+}
+
+static void _stop_colon_animation(bool leave_on) {
+    (void)leave_on;
 }
 #endif
 
@@ -399,13 +415,6 @@ void watch_start_character_blink(char character, uint32_t duration) {
 }
 
 void watch_start_indicator_blink_if_possible(watch_indicator_t indicator, uint32_t duration) {
-#if defined(_SAML22_)
-    if (_installed_display == WATCH_LCD_TYPE_GSHOCK && indicator == WATCH_INDICATOR_COLON) {
-        _start_colon_animation(duration);
-        return;
-    }
-#endif
-
     if (_installed_display == WATCH_LCD_TYPE_CUSTOM) {
         // Indicators can only blink on the custom LCD.
         uint8_t mask = 0;
@@ -441,12 +450,13 @@ void watch_start_indicator_blink_if_possible(watch_indicator_t indicator, uint32
         slcd_set_blink_enabled(true);
         slcd_enable();
     }
+    else {
+        _start_colon_animation(duration);
+    }
 }
 
 void watch_stop_blink(void) {
-#if defined(_SAML22_)
     _stop_colon_animation(true);
-#endif
     slcd_set_frame_counter_enabled(0, false);
     slcd_set_blink_enabled(false);
 }
@@ -458,13 +468,13 @@ void watch_set_sleep_indicator_if_possible(void) {
 }
 
 void watch_start_sleep_animation(uint32_t duration) {
+    if (movement_get_blink_in_sleep()) {
+        _start_colon_animation(duration);
+    }
     if (_installed_display == WATCH_LCD_TYPE_CUSTOM) {
         watch_set_indicator(WATCH_INDICATOR_SLEEP);
     } else if (_installed_display == WATCH_LCD_TYPE_GSHOCK) {
         watch_set_indicator(WATCH_INDICATOR_SLEEP);
-#if defined(_SAML22_)
-        _start_colon_animation(duration);
-#endif
     } else {
         // on classic LCD we do the "tick/tock" animation
         watch_display_character(' ', 8);
@@ -489,11 +499,13 @@ void watch_start_sleep_animation(uint32_t duration) {
 
 bool watch_sleep_animation_is_running(void) {
     // TODO: wrap this in gossamer call
+    if (movement_get_blink_in_sleep()) {
+        return _colon_animation_active;
+    }
     if (_installed_display == WATCH_LCD_TYPE_CUSTOM) {
         // COM3, SEG0 contains the half moon icon
         return SLCD->SDATAL3.bit.SDATA & 1;
     } else if (_installed_display == WATCH_LCD_TYPE_GSHOCK) {
-        return _colon_animation_active;
         // COM0, SEG12 contains the sun icon
         return SLCD->SDATAL0.bit.SDATA & (1 << 12);
     } else {
@@ -511,9 +523,7 @@ void watch_clear_sleep_indicator_if_possible(void) {
 void watch_stop_sleep_animation(void) {
     if (_installed_display == WATCH_LCD_TYPE_CUSTOM || _installed_display == WATCH_LCD_TYPE_GSHOCK) {
         watch_clear_indicator(WATCH_INDICATOR_SLEEP);
-#if defined(_SAML22_)
-        if (_installed_display == WATCH_LCD_TYPE_GSHOCK) _stop_colon_animation(false);
-#endif
+        _stop_colon_animation(false);
     } else {
         slcd_set_circular_shift_animation_enabled(false);
         watch_display_character(' ', 8);

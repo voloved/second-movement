@@ -295,6 +295,24 @@ static void step_counter_setting_advance(void) {
     movement_set_when_to_count_steps(next_mode);
 }
 
+static void blink_in_sleep_setting_display(uint8_t subsecond) {
+    watch_display_text_with_gshock_and_fallback(WATCH_POSITION_TOP_LEFT, "LE", "LE", "LE");
+    watch_display_text_with_gshock_and_fallback(WATCH_POSITION_BOTTOM, "blink ", "blink ", "Blink ");
+    if (subsecond % 2) {
+        if (movement_get_blink_in_sleep()) {
+            watch_display_text_with_gshock_and_fallback(WATCH_POSITION_TOP_RIGHT, "  On", " Y", " Y");
+        } else {
+            watch_display_text_with_gshock_and_fallback(WATCH_POSITION_TOP_RIGHT, " OFF", " N", " N");
+        }
+    } else {
+        watch_display_text_with_gshock_and_fallback(WATCH_POSITION_TOP_RIGHT, "    ", "  ", "  ");
+    }
+}
+
+static void blink_in_sleep_setting_advance(void) {
+    movement_set_blink_in_sleep(!movement_get_blink_in_sleep());
+}
+
 static void wake_on_motion_setting_display(uint8_t subsecond) {
     watch_display_text_with_gshock_and_fallback(WATCH_POSITION_TOP_LEFT, "LE", "LE", "LE");
     watch_display_text_with_gshock_and_fallback(WATCH_POSITION_BOTTOM, "motion", "motion", "motion");
@@ -466,6 +484,15 @@ void settings_face_setup(uint8_t watch_face_index, void ** context_ptr) {
         state->settings_screens[current_setting].advance = low_energy_deep_sleep_setting_advance;
         state->screen_off_screen = current_setting;
         current_setting++;
+#if MOVEMENT_BLINK_IN_SLEEP
+            state->settings_screens[current_setting].display = blink_in_sleep_setting_display;
+            state->settings_screens[current_setting].advance = blink_in_sleep_setting_advance;
+            state->num_settings++;
+            current_setting++;
+#else
+        (void)blink_in_sleep_setting_display;
+        (void)blink_in_sleep_setting_advance;
+#endif
         (void)wake_on_motion_setting_display;
         (void)wake_on_motion_setting_advance;
 #ifdef I2C_SERCOM

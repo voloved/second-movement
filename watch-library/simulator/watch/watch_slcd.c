@@ -227,7 +227,7 @@ void watch_clear_sleep_indicator_if_possible(void) {
 }
 
 void watch_stop_sleep_animation(void) {
-    if (watch_get_lcd_type() == WATCH_LCD_TYPE_CUSTOM) {
+    if (watch_get_lcd_type() == WATCH_LCD_TYPE_CUSTOM || watch_get_lcd_type() == WATCH_LCD_TYPE_GSHOCK) {
         watch_clear_indicator(WATCH_INDICATOR_SLEEP);
     } else {
         emscripten_clear_interval(tick_interval_id);

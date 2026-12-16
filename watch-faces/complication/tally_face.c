@@ -57,7 +57,11 @@ void tally_face_setup(uint8_t watch_face_index, void ** context_ptr) {
         *context_ptr = malloc(sizeof(tally_state_t));
         memset(*context_ptr, 0, sizeof(tally_state_t));
         tally_state_t *state = (tally_state_t *)*context_ptr;
+#if !defined(BUILD_TO_SHARE) && defined(TALLY_FACE_PRESETS_MTG)
+        state->tally_default_idx = 2;
+#else
         state->tally_default_idx = 0;
+#endif
         state->tally_idx = _tally_default[state->tally_default_idx];
         _init_val = true;
     }
@@ -169,6 +173,7 @@ bool tally_face_loop(movement_event_t event, void *context) {
             break;
 #ifdef FORCE_GSHOCK_LCD_TYPE
         case EVENT_MINUTE:
+        case EVENT_LOW_ENERGY_UPDATE:
             gshock_display_current_time_top_right();
             break;
 #endif

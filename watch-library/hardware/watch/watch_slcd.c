@@ -404,7 +404,7 @@ void watch_start_character_blink(char character, uint32_t duration) {
 }
 
 void watch_start_indicator_blink_if_possible(watch_indicator_t indicator, uint32_t duration) {
-    if (true) {
+    if (_installed_display == WATCH_LCD_TYPE_CUSTOM) {
         // Indicators can only blink on the custom LCD.
         uint8_t mask = 0;
         switch (indicator) {
@@ -435,17 +435,17 @@ void watch_start_indicator_blink_if_possible(watch_indicator_t indicator, uint32
 
         slcd_disable();
         slcd_set_blink_enabled(false);
-        slcd_configure_blink(false, 0, 0b1000, 0);
+        slcd_configure_blink(false, mask, 0, 0);
         slcd_set_blink_enabled(true);
         slcd_enable();
     }
     else if (movement_get_blink_in_sleep()) {
-        //_start_colon_animation(duration);
+        _start_colon_animation(duration);
     }
 }
 
 void watch_stop_blink(void) {
-    //_stop_colon_animation(true);
+    _stop_colon_animation(true);
     slcd_set_frame_counter_enabled(0, false);
     slcd_set_blink_enabled(false);
 }

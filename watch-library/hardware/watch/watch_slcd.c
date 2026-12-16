@@ -44,8 +44,6 @@ static uint16_t _slcd_fc_min_ms_bypass = 0;
 static watch_lcd_type_t _installed_display = WATCH_LCD_TYPE_UNKNOWN;
 
 #if defined(_SAML22_)
-#define COLON_ANIMATION_ABM_WRITES_PER_STATE 2
-#define COLON_ANIMATION_DMA_TRANSFER_COUNT 4
 
 #define COLON_ANIMATION_ISDATA_OFFSET 15u
 #define COLON_ANIMATION_COLON_BIT 2u
@@ -53,7 +51,7 @@ static watch_lcd_type_t _installed_display = WATCH_LCD_TYPE_UNKNOWN;
 #define COLON_ANIMATION_ISDATA_MASK ((uint8_t)~(1U << COLON_ANIMATION_COLON_BIT))
 
 static gossamer_dma_job_t _colon_animation_dma_job;
-static uint32_t _colon_animation_dma_data[COLON_ANIMATION_DMA_TRANSFER_COUNT] __attribute__((aligned(4)));
+static uint32_t _colon_animation_dma_data[2] __attribute__((aligned(4)));
 static bool _colon_animation_dma_ready;
 static bool _colon_animation_dma_attempted;
 static bool _colon_animation_active;
@@ -72,13 +70,10 @@ static bool _setup_colon_animation_dma(void) {
     uint32_t isdata_base = (COLON_ANIMATION_ISDATA_OFFSET << SLCD_ISDATA_OFF_Pos) |
                            (COLON_ANIMATION_ISDATA_MASK << SLCD_ISDATA_SDMASK_Pos);
     uint32_t colon_bit = 1U << COLON_ANIMATION_COLON_BIT;
-    for (uint8_t i = 0; i < COLON_ANIMATION_DMA_TRANSFER_COUNT; i++) {
-        bool colon_on = i < COLON_ANIMATION_DMA_TRANSFER_COUNT / 2;
-        _colon_animation_dma_data[i] = isdata_base | (colon_on ? colon_bit : 0U);
-    }
-
+    _colon_animation_dma_data[0] = isdata_base | colon_bit;
+    _colon_animation_dma_data[1] = isdata_base;
     if (dma_add_descriptor(&_colon_animation_dma_job, _colon_animation_dma_data, (void *)&SLCD->ISDATA.reg,
-                           COLON_ANIMATION_DMA_TRANSFER_COUNT, DMA_BEAT_SIZE_WORD, DMA_INCREMENT_SOURCE,
+                           2, DMA_BEAT_SIZE_WORD, DMA_INCREMENT_SOURCE,
                            DMA_STEPSIZE_1, DMA_STEPSEL_SOURCE) == NULL) {
         return false;
     }
@@ -102,7 +97,7 @@ static bool _start_colon_animation(uint32_t duration) {
         slcd_configure_frame_counter(0, ((duration / (1000 / _slcd_framerate)) / 8 - 1), true);
     }
     SLCD->ABMCFG.bit.FCS = 0;
-    SLCD->ABMCFG.bit.SIZE = COLON_ANIMATION_ABM_WRITES_PER_STATE;
+    SLCD->ABMCFG.bit.SIZE = 1;
     slcd_enable();
 
     watch_set_colon();

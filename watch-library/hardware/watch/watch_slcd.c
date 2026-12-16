@@ -57,15 +57,9 @@ static watch_lcd_type_t _installed_display = WATCH_LCD_TYPE_UNKNOWN;
 
 static gossamer_dma_job_t _colon_animation_dma_job;
 static uint32_t _colon_animation_dma_data[2] __attribute__((aligned(4)));
-static bool _colon_animation_dma_ready;
-static bool _colon_animation_dma_attempted;
 static bool _colon_animation_active;
 
 static bool _setup_colon_animation_dma(void) {
-    if (_colon_animation_dma_ready) return true;
-    if (_colon_animation_dma_attempted) return false;
-    _colon_animation_dma_attempted = true;
-
     dma_init();
     if (!dma_configure(&_colon_animation_dma_job, SLCD_DMAC_ID_ABMDRDY, DMA_TRIGGER_ACTION_BEAT,
                        DMA_CONFIG_LOOP | DMA_CONFIG_RUNSTDBY)) {
@@ -86,7 +80,6 @@ static bool _setup_colon_animation_dma(void) {
         return false;
     }
     PM->STDBYCFG.bit.BBIASHS = 0;
-    _colon_animation_dma_ready = true;
     return true;
 }
 
@@ -119,8 +112,6 @@ static void disable_dma_abm(void)
     MCLK->AHBMASK.reg &= ~MCLK_AHBMASK_DMAC;
     // Allow SRAM back-biasing again
     PM->STDBYCFG.bit.BBIASHS = 1;
-    _colon_animation_dma_ready = false;
-    _colon_animation_dma_attempted = false;
 }
 
 static void _stop_colon_animation(bool leave_on) {
@@ -129,9 +120,7 @@ static void _stop_colon_animation(bool leave_on) {
         slcd_set_frame_counter_enabled(0, false);
         _colon_animation_active = false;
     }
-    if (_colon_animation_dma_ready) {
         disable_dma_abm();
-    }
     if (leave_on) watch_set_colon();
 }
 #else
@@ -450,7 +439,7 @@ void watch_start_indicator_blink_if_possible(watch_indicator_t indicator, uint32
         slcd_set_blink_enabled(true);
         slcd_enable();
     }
-    else {
+    else if (movement_get_blink_in_sleep()) {
         _start_colon_animation(duration);
     }
 }
@@ -468,9 +457,6 @@ void watch_set_sleep_indicator_if_possible(void) {
 }
 
 void watch_start_sleep_animation(uint32_t duration) {
-    if (movement_get_blink_in_sleep()) {
-        _start_colon_animation(duration);
-    }
     if (_installed_display == WATCH_LCD_TYPE_CUSTOM) {
         watch_set_indicator(WATCH_INDICATOR_SLEEP);
     } else if (_installed_display == WATCH_LCD_TYPE_GSHOCK) {
@@ -499,9 +485,6 @@ void watch_start_sleep_animation(uint32_t duration) {
 
 bool watch_sleep_animation_is_running(void) {
     // TODO: wrap this in gossamer call
-    if (movement_get_blink_in_sleep()) {
-        return _colon_animation_active;
-    }
     if (_installed_display == WATCH_LCD_TYPE_CUSTOM) {
         // COM3, SEG0 contains the half moon icon
         return SLCD->SDATAL3.bit.SDATA & 1;
@@ -523,7 +506,6 @@ void watch_clear_sleep_indicator_if_possible(void) {
 void watch_stop_sleep_animation(void) {
     if (_installed_display == WATCH_LCD_TYPE_CUSTOM || _installed_display == WATCH_LCD_TYPE_GSHOCK) {
         watch_clear_indicator(WATCH_INDICATOR_SLEEP);
-        _stop_colon_animation(false);
     } else {
         slcd_set_circular_shift_animation_enabled(false);
         watch_display_character(' ', 8);

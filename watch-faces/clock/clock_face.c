@@ -603,25 +603,17 @@ void clock_face_activate(void *context) {
     }
 }
 
-static bool hi = false;
-
 bool clock_face_loop(movement_event_t event, void *context) {
     clock_state_t *state = (clock_state_t *) context;
     watch_date_time_t current;
 
     switch (event.event_type) {
         case EVENT_LOW_ENERGY_UPDATE:
-            if (hi) {
-            watch_stop_blink();
-            }else{
-            watch_start_indicator_blink_if_possible(WATCH_INDICATOR_COLON, 500);
-            }
-            hi = !hi;
+            clock_start_tick_tock_animation();
             // We don't show steps in sleep mode because they can't update in sleep mode. We show the date instead.
             clock_display_low_energy(movement_get_local_date_time());
             break;
         case EVENT_ACTIVATE:
-            hi = false;
             if (state->showing_steps) {
                 if (!can_show_steps()) {
                     state->showing_steps = false;

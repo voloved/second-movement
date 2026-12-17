@@ -278,6 +278,13 @@ void watch_start_character_blink(char character, uint32_t duration);
   */
 void watch_start_indicator_blink_if_possible(watch_indicator_t indicator, uint32_t duration);
 
+/** @brief Blinks a character on the G-Shock LCD.
+  * @details You can blink the character 3 on the G-Shock, except for segment E.
+  * @param character The character you wish to blink.
+  * @param duration The duration of the on/off cycle in milliseconds, from 50 to ~4250 ms.
+  */
+void watch_start_character_blink_if_possible(uint8_t character, uint32_t duration);
+
 /** @brief Stops and clears all blinking segments.
   * @details This will stop all blinking in position 7, and clear all segments in that digit.
   *          On the Pro LCD, this will also stop the blinking of all indicators.

@@ -551,8 +551,9 @@ static void clock_toggle_mode_displayed(watch_date_time_t date_time, bool update
     watch_display_text(WATCH_POSITION_HOURS, buf);
 }
 
-static void clock_start_tick_tock_animation(void) {
+static void clock_start_tick_tock_animation(uint32_t day) {
     if (!watch_sleep_animation_is_running()) {
+        watch_start_character_blink_if_possible((day %= 10) + '0' ,500);
         watch_start_indicator_blink_if_possible(WATCH_INDICATOR_COLON, 500);
     }
 }
@@ -609,9 +610,10 @@ bool clock_face_loop(movement_event_t event, void *context) {
 
     switch (event.event_type) {
         case EVENT_LOW_ENERGY_UPDATE:
-            clock_start_tick_tock_animation();
+            current = movement_get_local_date_time();
+            clock_start_tick_tock_animation(current.unit.day);
             // We don't show steps in sleep mode because they can't update in sleep mode. We show the date instead.
-            clock_display_low_energy(movement_get_local_date_time());
+            clock_display_low_energy(current);
             break;
         case EVENT_ACTIVATE:
             if (state->showing_steps) {

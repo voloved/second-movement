@@ -444,6 +444,42 @@ void watch_start_indicator_blink_if_possible(watch_indicator_t indicator, uint32
     }
 }
 
+void watch_start_character_blink_if_possible(uint8_t character, uint32_t duration) {
+    if (_installed_display == WATCH_LCD_TYPE_GSHOCK) {
+        uint8_t segdata = GShock_LCD_Character_Set[character - 0x20];
+        // Indicators can only blink on the custom LCD.
+        uint8_t mask0 = 0;
+        uint8_t mask1 = 0;
+        const uint8_t mask_table[] = {0b1000, 0b0100, 0b0010, 0b0010, 0b0000, 0b1000, 0b0100, 0b0000};
+        //                            sg0cm3, sg0cm2, sg0cm1, sg1cm1,   none, sg1cm3, sg1cm2, none
+        for (int i = 0; i < 8; i++) {
+            if (segdata & 1) {
+                if (i < 3) {
+                    mask0 |= mask_table[i];
+                } else {
+                    mask1 |= mask_table[i];
+                }
+            }
+            segdata = segdata >> 1;
+        }
+        watch_display_character(character, 3);
+
+        if (duration <= _slcd_fc_min_ms_bypass) {
+            slcd_configure_frame_counter(0, (duration / (1000 / _slcd_framerate)) - 1, false);
+        } else {
+            slcd_configure_frame_counter(0, ((duration / (1000 / _slcd_framerate)) / 8 - 1), true);
+        }
+        slcd_set_frame_counter_enabled(0, true);
+
+
+        slcd_disable();
+        slcd_set_blink_enabled(false);
+        slcd_configure_blink(false, mask0, mask1, 0);
+        slcd_set_blink_enabled(true);
+        slcd_enable();
+    }
+}
+
 void watch_stop_blink(void) {
     _stop_colon_animation(true);
     slcd_set_frame_counter_enabled(0, false);

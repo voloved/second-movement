@@ -551,10 +551,19 @@ static void clock_toggle_mode_displayed(watch_date_time_t date_time, bool update
     watch_display_text(WATCH_POSITION_HOURS, buf);
 }
 
+static uint8_t _day_ones_previous = 0;
 static void clock_start_tick_tock_animation(uint32_t day) {
+    uint8_t day_ones_char = (day % 10) + '0';
+    bool should_blink_char = movement_get_blink_in_sleep() % 2;
     if (!watch_sleep_animation_is_running()) {
-        if (movement_get_blink_in_sleep() % 2) watch_start_character_blink_if_possible((day %= 10) + '0' ,500);
         watch_start_indicator_blink_if_possible(WATCH_INDICATOR_COLON, 500);
+        if (should_blink_char) {
+            watch_start_character_blink_if_possible(day_ones_char , 500, false);
+            _day_ones_previous = day_ones_char;
+        }
+    } else if (should_blink_char && (day_ones_char != _day_ones_previous)) {
+        watch_start_character_blink_if_possible(day_ones_char , 500, true);
+        _day_ones_previous = day_ones_char;
     }
 }
 

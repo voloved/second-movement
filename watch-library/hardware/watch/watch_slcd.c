@@ -442,7 +442,7 @@ void watch_start_indicator_blink_if_possible(watch_indicator_t indicator, uint32
     }
 }
 
-void watch_start_character_blink_if_possible(uint8_t character, uint32_t duration) {
+void watch_start_character_blink_if_possible(uint8_t character, uint32_t duration, bool just_update) {
     if (_installed_display == WATCH_LCD_TYPE_GSHOCK) {
         uint8_t segdata = GShock_LCD_Character_Set[character - 0x20];
         // Indicators can only blink on the custom LCD.
@@ -461,6 +461,14 @@ void watch_start_character_blink_if_possible(uint8_t character, uint32_t duratio
             segdata = segdata >> 1;
         }
         watch_display_character(character, 3);
+        if (just_update) {
+            slcd_disable();
+            slcd_set_blink_enabled(false);
+            slcd_configure_blink(false, mask0, mask1, 0);
+            slcd_set_blink_enabled(true);
+            slcd_enable();
+            return;
+        }
 
         if (duration <= _slcd_fc_min_ms_bypass) {
             slcd_configure_frame_counter(0, (duration / (1000 / _slcd_framerate)) - 1, false);

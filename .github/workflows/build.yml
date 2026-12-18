@@ -44,6 +44,8 @@ jobs:
 
           - board: sensorwatch_jolt
             display: jolt
+          - board: sensorwatch_jolt_v1
+            display: jolt
     env:
       BOARD: ${{ matrix.board }}
       DISPLAY: ${{ matrix.display }}

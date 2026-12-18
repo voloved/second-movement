@@ -662,10 +662,19 @@ static const digit_mapping_t GShock_LCD_Display_Mapping[] = {
             { .address = { .com = 3, .seg = 0 } },  // 3A
             { .address = { .com = 2, .seg = 0 } },  // 3B
             { .address = { .com = 1, .seg = 0 } },  // 3C
+#ifdef DJOLT_FLIP_SEG1_AND_26
             { .address = { .com = 1, .seg = 1 } },  // 3D
+#else
+            { .address = { .com = 1, .seg = 26 } },  // 3D
+#endif
             { .address = { .com = 2, .seg = 2 } },  // 3E
+#ifdef DJOLT_FLIP_SEG1_AND_26
             { .address = { .com = 3, .seg = 1 } },  // 3F
             { .address = { .com = 2, .seg = 1 } },  // 3G
+#else
+            { .address = { .com = 3, .seg = 26 } },  // 3F
+            { .address = { .com = 2, .seg = 26 } },  // 3G
+#endif
             { .value = segment_does_not_exist },    // 3H
         },
     },
@@ -685,8 +694,13 @@ static const digit_mapping_t GShock_LCD_Display_Mapping[] = {
     {
         .segment = {
             { .address = { .com = 1, .seg = 25 } }, // 5A
+#ifdef DJOLT_FLIP_SEG1_AND_26
             { .address = { .com = 1, .seg = 26 } }, // 5B
             { .address = { .com = 3, .seg = 26 } }, // 5C
+#else
+            { .address = { .com = 1, .seg =  1 } }, // 5B
+            { .address = { .com = 3, .seg =  1 } }, // 5C
+#endif
             { .address = { .com = 3, .seg = 25 } }, // 5D
             { .address = { .com = 3, .seg = 24 } }, // 5E
             { .address = { .com = 2, .seg = 24 } }, // 5F

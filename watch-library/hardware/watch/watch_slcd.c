@@ -307,7 +307,34 @@ void watch_start_character_blink(char character, uint32_t duration) {
     slcd_enable();
 }
 
+static bool watch_start_gshock_colon_blink_if_possible(uint32_t duration) {
+#ifdef DJOLT_FLIP_SEG1_AND_26
+    if (_installed_display == WATCH_LCD_TYPE_GSHOCK) {
+        watch_set_indicator(WATCH_INDICATOR_COLON);
+
+        if (duration <= _slcd_fc_min_ms_bypass) {
+            slcd_configure_frame_counter(0, (duration / (1000 / _slcd_framerate)) - 1, false);
+        } else {
+            slcd_configure_frame_counter(0, ((duration / (1000 / _slcd_framerate)) / 8 - 1), true);
+        }
+        slcd_set_frame_counter_enabled(0, true);
+
+
+        slcd_disable();
+        slcd_set_blink_enabled(false);
+        slcd_configure_blink(false, 0, 0b0100, 0);
+        slcd_set_blink_enabled(true);
+        slcd_enable();
+        return true;
+    }
+#else
+    (void)duration;
+#endif
+    return false;
+}
+
 void watch_start_indicator_blink_if_possible(watch_indicator_t indicator, uint32_t duration) {
+    if (watch_start_gshock_colon_blink_if_possible(duration)) return;
     if (_installed_display == WATCH_LCD_TYPE_CUSTOM) {
         // Indicators can only blink on the custom LCD.
         uint8_t mask = 0;

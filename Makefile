@@ -25,6 +25,11 @@ ifeq ($(BOARD),lite)
     $(info Setting Display to: $(DISPLAY))
 endif
 
+ifneq (,$(filter $(BOARD),sensorwatch_jolt_v1 joltv1))
+  DEFINES += -DJOLT_FLIP_SEG1_AND_26
+  override BOARD = sensorwatch_jolt
+endif
+
 ifneq (,$(filter $(BOARD),jolt sensorwatch_jolt))
     ifneq ($(DISPLAY),jolt)
       $(info $(DISPLAY) isn't allowed for the $(BOARD). Setting Display to jolt)

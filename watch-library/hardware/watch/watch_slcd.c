@@ -437,7 +437,7 @@ void watch_start_indicator_blink_if_possible(watch_indicator_t indicator, uint32
         slcd_set_blink_enabled(true);
         slcd_enable();
     }
-    else if (movement_get_blink_in_sleep() > 1) {
+    else if (true || movement_get_blink_in_sleep() > 1) {
         _start_colon_animation(duration);
     }
 }

@@ -125,7 +125,7 @@ typedef struct {
         uint8_t hourly_chime_times : 2;     // The timespan when hourly chime occurs. Either Always, 8am-8pn, or when the sun is out
         uint8_t when_to_count_steps : 3;
         uint8_t wake_on_motion : 1;
-        uint8_t blink_in_sleep : 1;
+        uint8_t blink_in_sleep : 2;
 } __attribute__((packed)) movement_settings_t;
 
 // movement_location_t is for storing the wearer's location. This will be useful for astronomical calculations such as
@@ -486,8 +486,8 @@ bool movement_wake_on_motion_allowed(void);
 bool movement_get_wake_on_motion(void);
 void movement_set_wake_on_motion(bool value);
 
-bool movement_get_blink_in_sleep(void);
-void movement_set_blink_in_sleep(bool value);
+uint8_t movement_get_blink_in_sleep(void);
+void movement_set_blink_in_sleep(uint8_t value);
 
 movement_step_count_option_t movement_get_when_to_count_steps(void);
 void movement_set_when_to_count_steps(movement_step_count_option_t value);

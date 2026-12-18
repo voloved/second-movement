@@ -299,10 +299,20 @@ static void blink_in_sleep_setting_display(uint8_t subsecond) {
     watch_display_text_with_gshock_and_fallback(WATCH_POSITION_TOP_LEFT, "LE", "LE", "LE");
     watch_display_text_with_gshock_and_fallback(WATCH_POSITION_BOTTOM, "blink ", "blink ", "Blink ");
     if (subsecond % 2) {
-        if (movement_get_blink_in_sleep()) {
-            watch_display_text_with_gshock_and_fallback(WATCH_POSITION_TOP_RIGHT, "  On", " Y", " Y");
-        } else {
-            watch_display_text_with_gshock_and_fallback(WATCH_POSITION_TOP_RIGHT, " OFF", " N", " N");
+        switch (movement_get_blink_in_sleep()) {
+            case 1:
+                watch_display_text_with_gshock_and_fallback(WATCH_POSITION_TOP_RIGHT, " day", " d", " d");
+                break;
+            case 2:
+                watch_display_text_with_gshock_and_fallback(WATCH_POSITION_TOP_RIGHT, " col", " c", " c");
+                break;
+            case 3:
+                watch_display_text_with_gshock_and_fallback(WATCH_POSITION_TOP_RIGHT, "Both", " b", " b");
+                break;
+            case 0:
+            default:
+                watch_display_text_with_gshock_and_fallback(WATCH_POSITION_TOP_RIGHT, " OFF", " N", " N");
+                break;
         }
     } else {
         watch_display_text_with_gshock_and_fallback(WATCH_POSITION_TOP_RIGHT, "    ", "  ", "  ");
@@ -310,7 +320,8 @@ static void blink_in_sleep_setting_display(uint8_t subsecond) {
 }
 
 static void blink_in_sleep_setting_advance(void) {
-    movement_set_blink_in_sleep(!movement_get_blink_in_sleep());
+    uint8_t next_mode = (movement_get_blink_in_sleep() + 1) % 4;
+    movement_set_blink_in_sleep(next_mode);
 }
 
 static void wake_on_motion_setting_display(uint8_t subsecond) {

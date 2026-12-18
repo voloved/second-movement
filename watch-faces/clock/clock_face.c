@@ -553,7 +553,7 @@ static void clock_toggle_mode_displayed(watch_date_time_t date_time, bool update
 
 static void clock_start_tick_tock_animation(uint32_t day) {
     if (!watch_sleep_animation_is_running()) {
-        watch_start_character_blink_if_possible((day %= 10) + '0' ,500);
+        if (movement_get_blink_in_sleep() % 2) watch_start_character_blink_if_possible((day %= 10) + '0' ,500);
         watch_start_indicator_blink_if_possible(WATCH_INDICATOR_COLON, 500);
     }
 }

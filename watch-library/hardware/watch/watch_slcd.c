@@ -69,8 +69,8 @@ static bool _setup_colon_animation_dma(void) {
     uint32_t isdata_base = (COLON_ANIMATION_ISDATA_OFFSET << SLCD_ISDATA_OFF_Pos) |
                            (COLON_ANIMATION_ISDATA_MASK << SLCD_ISDATA_SDMASK_Pos);
     uint32_t colon_bit = 1U << COLON_ANIMATION_COLON_BIT;
-    _colon_animation_dma_data[0] = isdata_base | colon_bit;
-    _colon_animation_dma_data[1] = isdata_base;
+    _colon_animation_dma_data[0] = isdata_base;
+    _colon_animation_dma_data[1] = isdata_base | colon_bit;
     if (dma_add_descriptor(&_colon_animation_dma_job, _colon_animation_dma_data, (void *)&SLCD->ISDATA.reg,
                            2, DMA_BEAT_SIZE_WORD, DMA_INCREMENT_SOURCE,
                            DMA_STEPSIZE_1, DMA_STEPSEL_SOURCE) == NULL) {
@@ -439,7 +439,7 @@ void watch_start_indicator_blink_if_possible(watch_indicator_t indicator, uint32
         slcd_set_blink_enabled(true);
         slcd_enable();
     }
-    else if (movement_get_blink_in_sleep()) {
+    else if (movement_get_blink_in_sleep() > 1) {
         _start_colon_animation(duration);
     }
 }

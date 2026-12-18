@@ -194,7 +194,7 @@ void watch_start_indicator_blink_if_possible(watch_indicator_t indicator, uint32
         indicator_blink_state = true;
         indicator_blink_interval_id = emscripten_set_interval(watch_invoke_indicator_blink_callback, (double)duration, NULL);
     }
-    else if (movement_get_blink_in_sleep() && indicator == WATCH_INDICATOR_COLON) {
+    else if (movement_get_blink_in_sleep() > 1 && indicator == WATCH_INDICATOR_COLON) {
         if (indicator_blink_interval_id != -1) emscripten_clear_interval(indicator_blink_interval_id);
         indicator_blink_interval_id = emscripten_set_interval(_colon_blink_callback, (double)duration, NULL);
     }

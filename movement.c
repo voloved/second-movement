@@ -1191,11 +1191,15 @@ void movement_toggle_using_thermistor(void) {
     }
 }
 
-bool movement_get_blink_in_sleep(void) {
+uint8_t movement_get_blink_in_sleep(void) {
+    // 0 = No blinking
+    // 1 = blink date
+    // 2 = blink colon
+    // 3 = blink both
     return movement_state.settings.blink_in_sleep;
 }
 
-void movement_set_blink_in_sleep(bool value) {
+void movement_set_blink_in_sleep(uint8_t value) {
     movement_state.settings.blink_in_sleep = value;
 }
 

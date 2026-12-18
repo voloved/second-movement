@@ -124,8 +124,6 @@ static void _stop_colon_animation(bool leave_on) {
     if (leave_on) watch_set_colon();
 }
 #else
-static const bool _colon_animation_active = false;
-
 static bool _start_colon_animation(uint32_t duration) {
     (void)duration;
     return false;

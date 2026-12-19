@@ -80,7 +80,7 @@ void watch_enter_sleep_mode(void) {
     // disable tick interrupt
     watch_rtc_disable_all_periodic_callbacks();
 
-    sleep(4);
+    sleep(WATCH_SLEEP_MODE_STANDBY);
 
     // call app_setup so the app can re-enable everything we disabled.
     app_setup();

@@ -171,8 +171,8 @@ void watch_enter_sleep_mode(void) {
     // disable brownout detector interrupt, which could inadvertently wake us up.
     SUPC->INTENCLR.bit.BOD33DET = 1;
 
-    // enter standby (4); we basically hang out here until an interrupt wakes us.
-    sleep(4);
+    // enter standby (WATCH_SLEEP_MODE_STANDBY); we basically hang out here until an interrupt wakes us.
+    sleep(WATCH_SLEEP_MODE_STANDBY);
 
     // and we awake! re-enable the brownout detector
     SUPC->INTENSET.bit.BOD33DET = 1;

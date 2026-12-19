@@ -28,6 +28,11 @@
 
 #include "watch.h"
 
+#define WATCH_SLEEP_MODE_IDLE    2  // CPU, AHBx, and APBx clocks are OFF
+#define WATCH_SLEEP_MODE_STANDBY 4  // ALL clocks are OFF, unless requested by sleepwalking peripheral
+#define WATCH_SLEEP_MODE_BACKUP  5  // Only Backup domain is powered ON
+#define WATCH_SLEEP_MODE_OFF     6  // All power domains are powered OFF
+
 /** @addtogroup deepsleep Sleep Control
   * @brief This section covers functions related to the various sleep modes available to the watch,
   *        including Sleep, Deep Sleep, and BACKUP mode.

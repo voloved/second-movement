@@ -558,11 +558,11 @@ static void clock_start_tick_tock_animation(uint32_t day) {
     if (!watch_sleep_animation_is_running()) {
         watch_start_indicator_blink_if_possible(WATCH_INDICATOR_COLON, 500);
         if (should_blink_char) {
-            watch_start_character_blink_if_possible(day_ones_char , 500, false);
+            watch_start_character_blink_if_possible(day_ones_char, 500);
             _day_ones_previous = day_ones_char;
         }
     } else if (should_blink_char && (day_ones_char != _day_ones_previous)) {
-        watch_start_character_blink_if_possible(day_ones_char , 500, true);
+        watch_start_character_blink_if_possible(day_ones_char, 0);
         _day_ones_previous = day_ones_char;
     }
 }

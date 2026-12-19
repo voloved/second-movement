@@ -282,9 +282,9 @@ void watch_start_indicator_blink_if_possible(watch_indicator_t indicator, uint32
   * @details You can blink the character 3 on the G-Shock, except for segment E.
   * @param character The character you wish to blink.
   * @param duration The duration of the on/off cycle in milliseconds, from 50 to ~4250 ms.
-  * @param just_update We when true, we update what flashes, but don't set any of it up
+  *                 if duration is 0, then we update what flashes, but don't set any of it up
   */
-void watch_start_character_blink_if_possible(uint8_t character, uint32_t duration, bool just_update);
+void watch_start_character_blink_if_possible(uint8_t character, uint32_t duration);
 
 /** @brief Stops and clears all blinking segments.
   * @details This will stop all blinking in position 7, and clear all segments in that digit.

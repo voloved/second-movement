@@ -57,9 +57,11 @@ static watch_lcd_type_t _installed_display = WATCH_LCD_TYPE_UNKNOWN;
 
 static gossamer_dma_job_t _colon_animation_dma_job;
 static uint32_t _colon_animation_dma_data[2] __attribute__((aligned(4)));
+static bool _colon_animation_setup = false;
 static bool _colon_animation_active;
 
 static bool _setup_colon_animation_dma(void) {
+    if (_colon_animation_setup) return true;
     dma_init();
     if (!dma_configure(&_colon_animation_dma_job, SLCD_DMAC_ID_ABMDRDY, DMA_TRIGGER_ACTION_BEAT,
                        DMA_CONFIG_LOOP | DMA_CONFIG_RUNSTDBY)) {
@@ -79,12 +81,14 @@ static bool _setup_colon_animation_dma(void) {
     if (!dma_start_job(&_colon_animation_dma_job)) {
         return false;
     }
-    PM->STDBYCFG.bit.BBIASHS = 0;
+    _colon_animation_setup = true;
     return true;
 }
 
 static bool _start_colon_animation(uint32_t duration) {
     if (!_setup_colon_animation_dma()) return false;
+    DMAC->CHID.bit.ID = _colon_animation_dma_job.channel;
+    DMAC->CHCTRLA.bit.ENABLE = 1;
     slcd_set_frame_counter_enabled(0, false);
     slcd_disable();
 
@@ -111,7 +115,8 @@ static void _stop_colon_animation(bool leave_on) {
         slcd_set_frame_counter_enabled(0, false);
         _colon_animation_active = false;
     }
-    dma_free(&_colon_animation_dma_job);
+    DMAC->CHID.bit.ID = _colon_animation_dma_job.channel;
+    DMAC->CHCTRLA.bit.ENABLE = 0;
     // Allow SRAM back-biasing again
     PM->STDBYCFG.bit.BBIASHS = 1;
     if (leave_on) watch_set_colon();

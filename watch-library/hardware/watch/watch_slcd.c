@@ -101,17 +101,8 @@ static bool _start_colon_animation(uint32_t duration) {
     _colon_animation_active = true;
     SLCD->CTRLC.bit.ABMEN = 1;
     slcd_set_frame_counter_enabled(0, true);
+    PM->STDBYCFG.bit.BBIASHS = 0;
     return true;
-}
-
-static void disable_dma_abm(void)
-{
-    DMAC->CHID.reg = DMAC_CHID_ID(0U);
-    DMAC->CHCTRLA.reg = 0U;
-    DMAC->CTRL.reg = 0U;
-    MCLK->AHBMASK.reg &= ~MCLK_AHBMASK_DMAC;
-    // Allow SRAM back-biasing again
-    PM->STDBYCFG.bit.BBIASHS = 1;
 }
 
 static void _stop_colon_animation(bool leave_on) {
@@ -120,7 +111,9 @@ static void _stop_colon_animation(bool leave_on) {
         slcd_set_frame_counter_enabled(0, false);
         _colon_animation_active = false;
     }
-        disable_dma_abm();
+    dma_free(&_colon_animation_dma_job);
+    // Allow SRAM back-biasing again
+    PM->STDBYCFG.bit.BBIASHS = 1;
     if (leave_on) watch_set_colon();
 }
 #else

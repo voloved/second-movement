@@ -464,7 +464,7 @@ static void clock_display_low_energy(watch_date_time_t date_time) {
     watch_lcd_type_t lcd_type = watch_get_lcd_type();
     watch_display_text_with_fallback(WATCH_POSITION_TOP_LEFT, watch_utility_get_long_weekday(date_time), watch_utility_get_weekday(date_time));
     if (lcd_type == WATCH_LCD_TYPE_GSHOCK) {
-        clock_display_date(date_time);
+ //       clock_display_date(date_time);
     } else {
         snprintf(
             buf,
@@ -613,18 +613,26 @@ void clock_face_activate(void *context) {
     }
 }
 
+static bool hi = false;
+
 bool clock_face_loop(movement_event_t event, void *context) {
     clock_state_t *state = (clock_state_t *) context;
     watch_date_time_t current;
 
     switch (event.event_type) {
         case EVENT_LOW_ENERGY_UPDATE:
-            current = movement_get_local_date_time();
-            clock_start_tick_tock_animation(current.unit.day);
+            watch_stop_blink();
+            if (hi) {
+                watch_start_character_blink_if_possible('5' , 500, false);
+            }else{
+                watch_start_indicator_blink_if_possible(WATCH_INDICATOR_COLON, 500);
+            }
+            hi = !hi;
             // We don't show steps in sleep mode because they can't update in sleep mode. We show the date instead.
-            clock_display_low_energy(current);
+            clock_display_low_energy(movement_get_local_date_time());
             break;
         case EVENT_ACTIVATE:
+            hi = false;
             if (state->showing_steps) {
                 if (!can_show_steps()) {
                     state->showing_steps = false;

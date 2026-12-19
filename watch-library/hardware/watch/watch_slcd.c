@@ -86,14 +86,9 @@ static bool _setup_colon_animation_dma(void) {
 }
 
 static bool _start_colon_animation(uint32_t duration) {
-    if (!_colon_animation_setup) {
-        if (!_setup_colon_animation_dma()) {
-            return false;
-        }
-    } else {
-        DMAC->CHID.bit.ID = _colon_animation_dma_job.channel;
-        DMAC->CHCTRLA.bit.ENABLE = 1;
-    }
+    if (!_setup_colon_animation_dma()) return false;
+    DMAC->CHID.bit.ID = _colon_animation_dma_job.channel;
+    DMAC->CHCTRLA.bit.ENABLE = 1;
     slcd_set_frame_counter_enabled(0, false);
     slcd_disable();
 
@@ -114,24 +109,14 @@ static bool _start_colon_animation(uint32_t duration) {
     return true;
 }
 
-static bool free_dma = true;
 static void _stop_colon_animation(bool leave_on) {
     if (_colon_animation_active) {
         SLCD->CTRLC.bit.ABMEN = 0;
         slcd_set_frame_counter_enabled(0, false);
         _colon_animation_active = false;
     }
-    if (_colon_animation_setup) {
-        if (free_dma) {
-            if (dma_free(&_colon_animation_dma_job)) {
-                _colon_animation_setup = false;
-            }
-        } else {
-            DMAC->CHID.bit.ID = _colon_animation_dma_job.channel;
-            DMAC->CHCTRLA.bit.ENABLE = 0;
-        }
-    }
-    free_dma = !free_dma;
+    DMAC->CHID.bit.ID = _colon_animation_dma_job.channel;
+    DMAC->CHCTRLA.bit.ENABLE = 0;
     // Allow SRAM back-biasing again
     PM->STDBYCFG.bit.BBIASHS = 1;
     if (leave_on) watch_set_colon();
@@ -450,7 +435,7 @@ void watch_start_indicator_blink_if_possible(watch_indicator_t indicator, uint32
         slcd_set_blink_enabled(true);
         slcd_enable();
     }
-    else if (true || movement_get_blink_in_sleep() > 1) {
+    else if (movement_get_blink_in_sleep() > 1) {
         _start_colon_animation(duration);
     }
 }

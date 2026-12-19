@@ -1,4 +1,4 @@
-SRCS += \
+WATCH_FACE_SRCS_ALL := \
   ./watch-faces/clock/clock_face.c \
   ./watch-faces/clock/beats_face.c \
   ./watch-faces/clock/world_clock_face.c \
@@ -71,3 +71,27 @@ SRCS += \
   ./watch-faces/complication/sun_moon_compass_face.c \
   ./watch-faces/complication/poker_face.c \
 # New watch faces go above this line.
+
+# Read the active watch_faces initializer after preprocessing movement.c, so
+# build-time conditionals and face aliases are handled the same way as C.
+ifneq ($(strip $(MAKECMDGOALS)),)
+ifneq ($(strip $(filter-out clean install,$(MAKECMDGOALS))),)
+WATCH_FACE_NAMES := $(shell $(CC) $(INCLUDES) $(DEFINES) $(filter -D%,$(CFLAGS)) -E -P movement.c | sed -n '/const watch_face_t watch_faces\[\] = {/,/};/p' | grep -oE '[[:alnum:]_]+_face_setup' | sed 's/_setup$$//' | sort -u)
+endif
+else
+WATCH_FACE_NAMES := $(shell $(CC) $(INCLUDES) $(DEFINES) $(filter -D%,$(CFLAGS)) -E -P movement.c | sed -n '/const watch_face_t watch_faces\[\] = {/,/};/p' | grep -oE '[[:alnum:]_]+_face_setup' | sed 's/_setup$$//' | sort -u)
+endif
+
+ifneq ($(strip $(WATCH_FACE_NAMES)),)
+WATCH_FACE_SRCS := $(foreach face,$(WATCH_FACE_NAMES),$(filter %/$(face).c,$(WATCH_FACE_SRCS_ALL)))
+ifneq ($(words $(WATCH_FACE_NAMES)),$(words $(WATCH_FACE_SRCS)))
+$(error Could not find a source file in watch-faces.mk for every face in movement_config.h)
+endif
+SRCS += $(WATCH_FACE_SRCS)
+else ifeq ($(strip $(MAKECMDGOALS)),)
+$(error Could not determine configured watch faces from movement.c)
+else ifneq ($(strip $(filter-out clean install,$(MAKECMDGOALS))),)
+$(error Could not determine configured watch faces from movement.c)
+else
+SRCS += $(WATCH_FACE_SRCS_ALL)
+endif

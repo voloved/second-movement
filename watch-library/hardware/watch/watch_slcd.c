@@ -59,8 +59,6 @@ static watch_lcd_type_t _installed_display = WATCH_LCD_TYPE_UNKNOWN;
 #define SECONDS_COM_COUNT          4u
 #define SECONDS_DMA_WORD_COUNT     (SECONDS_COUNT * SECONDS_COM_COUNT)
 
-// Preserve every segment except SEG11-14.
-#define SECONDS_ISDATA_MASK        ((uint8_t)~0x78u)
 
 static gossamer_dma_job_t _seconds_dma_job;
 
@@ -72,8 +70,6 @@ static bool _seconds_animation_active = false;
 
 
 // Construct an ISDATA write.
-//
-// SDATA bits 3-6 correspond to SEG11-14.
 
 static uint32_t _seconds_isdata_word(
     uint8_t offset,
@@ -88,62 +84,101 @@ static uint32_t _seconds_isdata_word(
 
 // Generate four ISDATA writes for one seconds value.
 
+static void _seconds_generate_single_char(digit_mapping_t segmap, uint8_t segdata,
+                            uint8_t *com0, uint8_t *com1, uint8_t *com2, uint8_t *com3) {
+    for (int i = 0; i < 8; i++) {
+        if (segmap.segment[i].value == segment_does_not_exist) {
+            // Segment does not exist; skip it.
+            segdata = segdata >> 1;
+            continue;
+        }
+        uint8_t com = segmap.segment[i].address.com;
+        uint8_t seg = segmap.segment[i].address.seg;
+        switch (com)
+        {
+        case 0:
+            *com0 |= ((segdata & 1u) << (seg % 8));
+            break;
+        case 1:
+            *com1 |= ((segdata & 1u) << (seg % 8));
+            break;
+        case 2:
+            *com2 |= ((segdata & 1u) << (seg % 8));
+            break;
+        case 3:
+            *com3 |= ((segdata & 1u) << (seg % 8));
+            break;
+        default:
+            break;
+        }
+        segdata >>= 1;
+    }
+}
+
+static void _seconds_generate_sdata_masks(digit_mapping_t segmap, uint8_t *com0_mask,
+                            uint8_t *com1_mask, uint8_t *com2_mask, uint8_t *com3_mask) {
+    *com0_mask = 0xFF;
+    *com1_mask = 0xFF;
+    *com2_mask = 0xFF;
+    *com3_mask = 0xFF;
+    for (uint8_t i = 0; i < 8; i++) {
+        if (segmap.segment[i].value == segment_does_not_exist) {
+            continue;
+        }
+        uint8_t com = segmap.segment[i].address.com;
+        uint8_t seg = segmap.segment[i].address.seg;
+        uint8_t bit = 1u << (seg % 8);
+        switch (com) {
+            case 0:
+                *com0_mask &= ~bit;
+                break;
+            case 1:
+                *com1_mask &= ~bit;
+                break;
+            case 2:
+                *com2_mask &= ~bit;
+                break;
+            case 3:
+                *com3_mask &= ~bit;
+                break;
+            default:
+                break;
+        }
+    }
+}
+
 static void _seconds_generate_words(uint8_t seconds, uint32_t *buffer) {
 
     uint8_t tens = seconds / 10;
     uint8_t ones = seconds % 10;
-
-    uint8_t t = GShock_LCD_Character_Set[tens + '0' - 0x20];
-    uint8_t o = GShock_LCD_Character_Set[ones + '0' - 0x20];
-
-    // COM0:
-    // 9A = SEG11
-    // 8A = SEG13
-    // 8F = SEG14
-
-    uint8_t com0 =
-        (((o >> 0) & 1u) << 3) |
-        (((t >> 0) & 1u) << 5) |
-        (((t >> 5) & 1u) << 6);
-
-    // COM1:
-    // 9B = SEG11
-    // 9F = SEG12
-    // 8B = SEG13
-    // 8G = SEG14
-
-    uint8_t com1 =
-        (((o >> 1) & 1u) << 3) |
-        (((o >> 5) & 1u) << 4) |
-        (((t >> 1) & 1u) << 5) |
-        (((t >> 6) & 1u) << 6);
-
-    // COM2:
-    // 9C = SEG11
-    // 9G = SEG12
-    // 8C = SEG13
-    // 8E = SEG14
-
-    uint8_t com2 =
-        (((o >> 2) & 1u) << 3) |
-        (((o >> 6) & 1u) << 4) |
-        (((t >> 2) & 1u) << 5) |
-        (((t >> 4) & 1u) << 6);
-
-    // COM3:
-    // 9D = SEG11
-    // 9E = SEG12
-    // 8D = SEG13
-
-    uint8_t com3 =
-        (((o >> 3) & 1u) << 3) |
-        (((o >> 4) & 1u) << 4) |
-        (((t >> 3) & 1u) << 5);
-
-    buffer[0] = _seconds_isdata_word(1, com0, 0x97);
-    buffer[1] = _seconds_isdata_word(7, com1, 0x87);
-    buffer[2] = _seconds_isdata_word(13, com2, 0x87);
-    buffer[3] = _seconds_isdata_word(19, com3, 0xC7);
+    uint8_t com0 = 0, com1 = 0, com2 = 0, com3 = 0;
+    uint8_t mask0, mask1, mask2, mask3;
+    digit_mapping_t segmap_tens, segmap_ones;
+    uint8_t segdata_tens, segdata_ones;
+    if (_installed_display == WATCH_LCD_TYPE_CUSTOM) {
+        segmap_tens = Custom_LCD_Display_Mapping[8];
+        segmap_ones = Custom_LCD_Display_Mapping[9];
+        segdata_tens = Custom_LCD_Character_Set[tens + '0' - 0x20];
+        segdata_ones = Custom_LCD_Character_Set[ones + '0' - 0x20];
+    } else if (_installed_display == WATCH_LCD_TYPE_GSHOCK) {
+        segmap_tens = GShock_LCD_Display_Mapping[8];
+        segmap_ones = GShock_LCD_Display_Mapping[9];
+        segdata_tens = GShock_LCD_Character_Set[tens + '0' - 0x20];
+        segdata_ones = GShock_LCD_Character_Set[ones + '0' - 0x20];
+    } else {
+        segmap_tens = Classic_LCD_Display_Mapping[8];
+        segmap_ones = Classic_LCD_Display_Mapping[9];
+        segdata_tens = Classic_LCD_Character_Set[tens + '0' - 0x20];
+        segdata_ones = Classic_LCD_Character_Set[ones + '0' - 0x20];
+    }
+    _seconds_generate_single_char(segmap_tens, segdata_tens, &com0, &com1, &com2, &com3);
+    _seconds_generate_single_char(segmap_ones, segdata_ones, &com0, &com1, &com2, &com3);
+    _seconds_generate_sdata_masks(segmap_tens, &mask0, &mask1, &mask2, &mask3);
+    _seconds_generate_sdata_masks(segmap_ones, &mask0, &mask1, &mask2, &mask3);
+    buffer[0] = _seconds_isdata_word(SECONDS_COM0_OFFSET, com0, mask0);
+    buffer[1] = _seconds_isdata_word(SECONDS_COM1_OFFSET, com1, mask1);
+    buffer[2] = _seconds_isdata_word(SECONDS_COM2_OFFSET, com2, mask2);
+    buffer[3] = _seconds_isdata_word(SECONDS_COM3_OFFSET, com3, mask3);
 }
 
 

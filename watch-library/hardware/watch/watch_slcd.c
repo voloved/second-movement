@@ -41,6 +41,279 @@ static uint16_t _slcd_fc_min_ms_bypass = 0;
 
 static watch_lcd_type_t _installed_display = WATCH_LCD_TYPE_UNKNOWN;
 
+
+
+#include "dma.h"
+
+// Seconds display: tens digit SEG13/14, ones digit SEG11/12.
+// Indirect ISDATA offsets: COM0=1, COM1=7, COM2=13, COM3=19.
+
+#define SECONDS_COM0_OFFSET  1u
+#define SECONDS_COM1_OFFSET  7u
+#define SECONDS_COM2_OFFSET  13u
+#define SECONDS_COM3_OFFSET  19u
+
+
+
+#define SECONDS_COUNT              60u
+#define SECONDS_COM_COUNT          4u
+#define SECONDS_DMA_WORD_COUNT     (SECONDS_COUNT * SECONDS_COM_COUNT)
+
+// Preserve every segment except SEG11-14.
+#define SECONDS_ISDATA_MASK        ((uint8_t)~0x78u)
+
+static gossamer_dma_job_t _seconds_dma_job;
+
+static uint32_t _seconds_dma_data[SECONDS_DMA_WORD_COUNT]
+    __attribute__((aligned(4)));
+
+static bool _seconds_dma_setup = false;
+static bool _seconds_animation_active = false;
+
+
+// Construct an ISDATA write.
+//
+// SDATA bits 3-6 correspond to SEG11-14.
+
+static uint32_t _seconds_isdata_word(
+    uint8_t offset,
+    uint8_t data,
+    uint8_t mask
+) {
+    return SLCD_ISDATA_OFF(offset) |
+           SLCD_ISDATA_SDMASK(mask) |
+           SLCD_ISDATA_SDATA(data);
+}
+
+
+// Generate four ISDATA writes for one seconds value.
+
+static void _seconds_generate_words(uint8_t seconds, uint32_t *buffer) {
+
+    uint8_t tens = seconds / 10;
+    uint8_t ones = seconds % 10;
+
+    uint8_t t = GShock_LCD_Character_Set[tens + '0' - 0x20];
+    uint8_t o = GShock_LCD_Character_Set[ones + '0' - 0x20];
+
+    // COM0:
+    // 9A = SEG11
+    // 8A = SEG13
+    // 8F = SEG14
+
+    uint8_t com0 =
+        (((o >> 0) & 1u) << 3) |
+        (((t >> 0) & 1u) << 5) |
+        (((t >> 5) & 1u) << 6);
+
+    // COM1:
+    // 9B = SEG11
+    // 9F = SEG12
+    // 8B = SEG13
+    // 8G = SEG14
+
+    uint8_t com1 =
+        (((o >> 1) & 1u) << 3) |
+        (((o >> 5) & 1u) << 4) |
+        (((t >> 1) & 1u) << 5) |
+        (((t >> 6) & 1u) << 6);
+
+    // COM2:
+    // 9C = SEG11
+    // 9G = SEG12
+    // 8C = SEG13
+    // 8E = SEG14
+
+    uint8_t com2 =
+        (((o >> 2) & 1u) << 3) |
+        (((o >> 6) & 1u) << 4) |
+        (((t >> 2) & 1u) << 5) |
+        (((t >> 4) & 1u) << 6);
+
+    // COM3:
+    // 9D = SEG11
+    // 9E = SEG12
+    // 8D = SEG13
+
+    uint8_t com3 =
+        (((o >> 3) & 1u) << 3) |
+        (((o >> 4) & 1u) << 4) |
+        (((t >> 3) & 1u) << 5);
+
+    buffer[0] = _seconds_isdata_word(1, com0, 0x97);
+    buffer[1] = _seconds_isdata_word(7, com1, 0x87);
+    buffer[2] = _seconds_isdata_word(13, com2, 0x87);
+    buffer[3] = _seconds_isdata_word(19, com3, 0xC7);
+}
+
+
+// Write an initial seconds value directly to the LCD.
+
+static void _seconds_write_initial(uint8_t seconds) {
+
+    uint32_t words[SECONDS_COM_COUNT];
+
+    _seconds_generate_words(seconds, words);
+
+    for (uint8_t i = 0; i < SECONDS_COM_COUNT; i++) {
+        SLCD->ISDATA.reg = words[i];
+    }
+}
+
+
+// Generate the circular DMA sequence.
+//
+// The initial seconds are written directly.
+// DMA starts with the following second.
+
+static void _seconds_generate_sequence(uint8_t initial_seconds) {
+
+    for (uint8_t i = 0; i < SECONDS_COUNT; i++) {
+
+        uint8_t seconds = (initial_seconds + i + 1u) % SECONDS_COUNT;
+
+        _seconds_generate_words(
+            seconds,
+            &_seconds_dma_data[i * SECONDS_COM_COUNT]
+        );
+    }
+}
+
+
+// Configure DMA.
+
+static bool _setup_seconds_animation_dma(uint8_t initial_seconds) {
+
+    if (_seconds_dma_setup) return true;
+
+    dma_init();
+
+    _seconds_generate_sequence(initial_seconds);
+
+    if (!dma_configure(
+            &_seconds_dma_job,
+            SLCD_DMAC_ID_ABMDRDY,
+            DMA_TRIGGER_ACTION_BEAT,
+            DMA_CONFIG_LOOP | DMA_CONFIG_RUNSTDBY)) {
+        return false;
+    }
+
+    if (dma_add_descriptor(
+            &_seconds_dma_job,
+            _seconds_dma_data,
+            (void *)&SLCD->ISDATA.reg,
+            SECONDS_DMA_WORD_COUNT,
+            DMA_BEAT_SIZE_WORD,
+            DMA_INCREMENT_SOURCE,
+            DMA_STEPSIZE_1,
+            DMA_STEPSEL_SOURCE) == NULL) {
+        return false;
+    }
+
+    if (!dma_start_job(&_seconds_dma_job)) {
+        return false;
+    }
+
+    _seconds_dma_setup = true;
+
+    return true;
+}
+
+// Stop seconds animation.
+
+static void _stop_seconds_animation(bool leave_on) {
+
+    if (_seconds_animation_active) {
+
+        SLCD->CTRLC.bit.ABMEN = 0;
+
+        slcd_set_frame_counter_enabled(0, false);
+
+        _seconds_animation_active = false;
+    }
+
+    DMAC->CHID.bit.ID = _seconds_dma_job.channel;
+    DMAC->CHCTRLA.bit.ENABLE = 0;
+
+    // Allow SRAM back-biasing again.
+    PM->STDBYCFG.bit.BBIASHS = 1;
+
+    if (leave_on) {
+        // No need to modify the seconds display.
+    }
+}
+
+
+
+// Start seconds animation.
+//
+// initial_seconds: initial RTC seconds (0-59)
+// duration: time between seconds updates, normally 1000 ms.
+
+static bool _start_seconds_animation(uint8_t initial_seconds, uint32_t duration) {
+
+    if (initial_seconds >= SECONDS_COUNT || duration == 0) {
+        return false;
+    }
+
+    if (_seconds_animation_active) {
+        _stop_seconds_animation(false);
+    }
+
+    if (!_setup_seconds_animation_dma(initial_seconds)) {
+        return false;
+    }
+
+    // Disable the DMA channel before reinitializing the animation.
+    DMAC->CHID.bit.ID = _seconds_dma_job.channel;
+    DMAC->CHCTRLA.bit.ENABLE = 0;
+
+    slcd_set_frame_counter_enabled(0, false);
+    slcd_disable();
+
+    // Configure the frame counter using the existing timing logic.
+    if (duration <= _slcd_fc_min_ms_bypass) {
+        slcd_configure_frame_counter(
+            0,
+            (duration / (1000 / _slcd_framerate)) - 1,
+            false
+        );
+    } else {
+        slcd_configure_frame_counter(
+            0,
+            ((duration / (1000 / _slcd_framerate)) / 8 - 1),
+            true
+        );
+    }
+
+    // Four ISDATA writes per seconds update.
+    SLCD->ABMCFG.bit.FCS = 0;
+    SLCD->ABMCFG.bit.SIZE = 4;
+
+    slcd_enable();
+
+    // Display the requested initial seconds immediately.
+    _seconds_write_initial(initial_seconds);
+
+    // Enable DMA.
+    DMAC->CHID.bit.ID = _seconds_dma_job.channel;
+    DMAC->CHCTRLA.bit.ENABLE = 1;
+
+    // Enable ABM and start the frame counter.
+    SLCD->CTRLC.bit.ABMEN = 1;
+
+    slcd_set_frame_counter_enabled(0, true);
+
+    PM->STDBYCFG.bit.BBIASHS = 0;
+
+    _seconds_animation_active = true;
+
+    return true;
+}
+
+
+
+
 #if MOVEMENT_BLINK_IN_SLEEP
 #include "dma.h"
 
@@ -86,6 +359,8 @@ static bool _setup_colon_animation_dma(void) {
 }
 
 static bool _start_colon_animation(uint32_t duration) {
+    _start_seconds_animation(0, 1000);
+    return true;
     if (!_setup_colon_animation_dma()) return false;
     DMAC->CHID.bit.ID = _colon_animation_dma_job.channel;
     DMAC->CHCTRLA.bit.ENABLE = 1;
@@ -110,6 +385,8 @@ static bool _start_colon_animation(uint32_t duration) {
 }
 
 static void _stop_colon_animation(bool leave_on) {
+    _stop_seconds_animation(leave_on);
+    return;
     if (_colon_animation_active) {
         SLCD->CTRLC.bit.ABMEN = 0;
         slcd_set_frame_counter_enabled(0, false);
@@ -435,7 +712,7 @@ void watch_start_indicator_blink_if_possible(watch_indicator_t indicator, uint32
         slcd_set_blink_enabled(true);
         slcd_enable();
     }
-    else if (movement_get_blink_in_sleep() > 1) {
+    else if (true || movement_get_blink_in_sleep() > 1) {
         _start_colon_animation(duration);
     }
 }

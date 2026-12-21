@@ -300,7 +300,7 @@ bool start_seconds_animation(uint8_t initial_seconds, uint32_t duration) {
             ((duration / (1000 / _slcd_framerate)) / 8 - 1), true);
     }
     SLCD->ABMCFG.bit.FCS = 0;
-    SLCD->ABMCFG.bit.SIZE = 4;
+    SLCD->ABMCFG.bit.SIZE = _slcd_duty_common;
     slcd_enable();
     _seconds_write_initial(initial_seconds);
     DMAC->CHID.bit.ID = _seconds_dma_job.channel;

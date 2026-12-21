@@ -562,7 +562,7 @@ static void clock_start_tick_tock_animation(uint32_t day, uint32_t second) {
             watch_start_character_blink_if_possible(day_ones_char, 1000);
             _day_ones_previous = day_ones_char;
         }
-        if (true || blink_mode == MOVEMENT_BLINK_SECONDS) {
+        if (blink_mode == MOVEMENT_BLINK_SECONDS) {
             start_seconds_animation((second + 1) % 60, 1000);
         } else {
             watch_display_text(WATCH_POSITION_SECONDS, "  ");

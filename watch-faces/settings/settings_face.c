@@ -300,16 +300,19 @@ static void blink_in_sleep_setting_display(uint8_t subsecond) {
     watch_display_text_with_gshock_and_fallback(WATCH_POSITION_BOTTOM, "blink ", "blink ", "Blink ");
     if (subsecond % 2) {
         switch (movement_get_blink_in_sleep()) {
-            case 1:
+            case MOVEMENT_BLINK_DATE:
                 watch_display_text_with_gshock_and_fallback(WATCH_POSITION_TOP_RIGHT, " day", " d", " d");
                 break;
-            case 2:
+            case MOVEMENT_BLINK_COLON:
                 watch_display_text_with_gshock_and_fallback(WATCH_POSITION_TOP_RIGHT, " col", " c", " c");
                 break;
-            case 3:
+            case MOVEMENT_BLINK_BOTH:
                 watch_display_text_with_gshock_and_fallback(WATCH_POSITION_TOP_RIGHT, "Both", " b", " b");
                 break;
-            case 0:
+            case MOVEMENT_BLINK_SECONDS:
+                watch_display_text_with_gshock_and_fallback(WATCH_POSITION_TOP_RIGHT, " Sec", " s", " s");
+                break;
+            case MOVEMENT_BLINK_OFF:
             default:
                 watch_display_text_with_gshock_and_fallback(WATCH_POSITION_TOP_RIGHT, " OFF", " N", " N");
                 break;
@@ -320,7 +323,7 @@ static void blink_in_sleep_setting_display(uint8_t subsecond) {
 }
 
 static void blink_in_sleep_setting_advance(void) {
-    uint8_t next_mode = (movement_get_blink_in_sleep() + 1) % 4;
+    movement_blink_option_t next_mode = (movement_get_blink_in_sleep() + 1) % MOVEMENT_BLINK_MODES;
     movement_set_blink_in_sleep(next_mode);
 }
 

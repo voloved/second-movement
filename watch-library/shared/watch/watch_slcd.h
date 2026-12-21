@@ -286,6 +286,8 @@ void watch_start_indicator_blink_if_possible(watch_indicator_t indicator, uint32
   */
 void watch_start_character_blink_if_possible(uint8_t character, uint32_t duration);
 
+bool start_seconds_animation(uint8_t initial_seconds, uint32_t duration);
+
 /** @brief Stops and clears all blinking segments.
   * @details This will stop all blinking in position 7, and clear all segments in that digit.
   *          On the Pro LCD, this will also stop the blinking of all indicators.

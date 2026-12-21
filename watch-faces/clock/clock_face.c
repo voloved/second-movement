@@ -478,7 +478,7 @@ static void clock_display_low_energy(watch_date_time_t date_time) {
     snprintf(
         buf,
         sizeof(buf),
-        movement_clock_has_leading_zeroes() ? "%02d%02d  " : "%2d%02d  ",
+        movement_clock_has_leading_zeroes() ? "%02d%02d" : "%2d%02d",
         date_time.unit.hour,
         date_time.unit.minute
     );
@@ -552,14 +552,20 @@ static void clock_toggle_mode_displayed(watch_date_time_t date_time, bool update
 }
 
 static uint8_t _day_ones_previous = 0;
-static void clock_start_tick_tock_animation(uint32_t day) {
+static void clock_start_tick_tock_animation(uint32_t day, uint32_t second) {
     uint8_t day_ones_char = (day % 10) + '0';
-    bool should_blink_char = movement_get_blink_in_sleep() % 2;
+    movement_blink_option_t blink_mode = movement_get_blink_in_sleep();
+    bool should_blink_char = blink_mode == MOVEMENT_BLINK_DATE || blink_mode == MOVEMENT_BLINK_BOTH;
     if (!watch_sleep_animation_is_running()) {
         watch_start_indicator_blink_if_possible(WATCH_INDICATOR_COLON, 1000);
         if (should_blink_char) {
             watch_start_character_blink_if_possible(day_ones_char, 1000);
             _day_ones_previous = day_ones_char;
+        }
+        if (true || blink_mode == MOVEMENT_BLINK_SECONDS) {
+            start_seconds_animation((second + 1) % 60, 1000);
+        } else {
+            watch_display_text(WATCH_POSITION_SECONDS, "  ");
         }
     } else if (should_blink_char && (day_ones_char != _day_ones_previous)) {
         watch_start_character_blink_if_possible(day_ones_char, 0);
@@ -620,7 +626,7 @@ bool clock_face_loop(movement_event_t event, void *context) {
     switch (event.event_type) {
         case EVENT_LOW_ENERGY_UPDATE:
             current = movement_get_local_date_time();
-            clock_start_tick_tock_animation(current.unit.day);
+            clock_start_tick_tock_animation(current.unit.day, current.unit.second);
             // We don't show steps in sleep mode because they can't update in sleep mode. We show the date instead.
             clock_display_low_energy(current);
             break;

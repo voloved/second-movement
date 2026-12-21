@@ -92,6 +92,22 @@ typedef enum {
     MOVEMENT_SC_NOT_INSTALLED
 } movement_step_count_option_t;
 
+
+    // 0 = No blinking
+    // 1 = blink date
+    // 2 = blink colon
+    // 3 = blink both
+    // 4 = blink seconds
+
+typedef enum {
+    MOVEMENT_BLINK_OFF = 0,
+    MOVEMENT_BLINK_DATE,
+    MOVEMENT_BLINK_COLON,
+    MOVEMENT_BLINK_BOTH,
+    MOVEMENT_BLINK_SECONDS,
+    MOVEMENT_BLINK_MODES
+} movement_blink_option_t;
+
 /// struct for Movement LED color
 typedef struct {
     uint8_t red : 4;
@@ -125,7 +141,7 @@ typedef struct {
         uint8_t hourly_chime_times : 2;     // The timespan when hourly chime occurs. Either Always, 8am-8pn, or when the sun is out
         uint8_t when_to_count_steps : 3;
         uint8_t wake_on_motion : 1;
-        uint8_t blink_in_sleep : 2;
+        uint8_t blink_in_sleep : 3;
 } __attribute__((packed)) movement_settings_t;
 
 // movement_location_t is for storing the wearer's location. This will be useful for astronomical calculations such as
@@ -486,8 +502,8 @@ bool movement_wake_on_motion_allowed(void);
 bool movement_get_wake_on_motion(void);
 void movement_set_wake_on_motion(bool value);
 
-uint8_t movement_get_blink_in_sleep(void);
-void movement_set_blink_in_sleep(uint8_t value);
+movement_blink_option_t movement_get_blink_in_sleep(void);
+void movement_set_blink_in_sleep(movement_blink_option_t value);
 
 movement_step_count_option_t movement_get_when_to_count_steps(void);
 void movement_set_when_to_count_steps(movement_step_count_option_t value);

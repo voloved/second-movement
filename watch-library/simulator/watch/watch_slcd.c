@@ -194,7 +194,8 @@ void watch_start_indicator_blink_if_possible(watch_indicator_t indicator, uint32
         indicator_blink_state = true;
         indicator_blink_interval_id = emscripten_set_interval(watch_invoke_indicator_blink_callback, (double)duration, NULL);
     }
-    else if (movement_get_blink_in_sleep() > 1 && indicator == WATCH_INDICATOR_COLON) {
+    else if ((movement_get_blink_in_sleep() == MOVEMENT_BLINK_COLON || movement_get_blink_in_sleep() == MOVEMENT_BLINK_BOTH)
+                && indicator == WATCH_INDICATOR_COLON) {
         if (indicator_blink_interval_id != -1) emscripten_clear_interval(indicator_blink_interval_id);
         indicator_blink_interval_id = emscripten_set_interval(_colon_blink_callback, (double)duration, NULL);
     }
@@ -204,6 +205,17 @@ void watch_set_sleep_indicator_if_possible(void) {
 #if defined(FORCE_CUSTOM_LCD_TYPE) || defined(FORCE_GSHOCK_LCD_TYPE)
     watch_set_indicator(WATCH_INDICATOR_SLEEP);
 #endif
+}
+
+bool start_seconds_animation(uint8_t initial_seconds, uint32_t duration) {
+    (void)initial_seconds;
+    (void)duration;
+    return false;
+}
+
+void watch_start_character_blink_if_possible(uint8_t character, uint32_t duration) {
+    (void)character;
+    (void)duration;
 }
 
 void watch_stop_blink(void) {

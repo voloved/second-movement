@@ -196,35 +196,43 @@ static void _seconds_generate_sdata_masks(digit_mapping_t segmap, uint8_t *com0_
 }
 
 static void _seconds_generate_words(uint8_t seconds, uint32_t *buffer) {
-    uint8_t tens = seconds / 10;
     uint8_t ones = seconds % 10;
     uint8_t com0 = 0, com1 = 0, com2 = 0, com3 = 0;
     uint8_t mask0 = 0xFF;
     uint8_t mask1 = 0xFF;
     uint8_t mask2 = 0xFF;
     uint8_t mask3 = 0xFF;
-    digit_mapping_t segmap_tens, segmap_ones;
-    uint8_t segdata_tens, segdata_ones;
+    digit_mapping_t segmap_ones;
+    uint8_t segdata_ones = 0;
     if (_installed_display == WATCH_LCD_TYPE_CUSTOM) {
-        segmap_tens = Custom_LCD_Display_Mapping[8];
         segmap_ones = Custom_LCD_Display_Mapping[9];
-        segdata_tens = Custom_LCD_Character_Set[tens + '0' - 0x20];
         segdata_ones = Custom_LCD_Character_Set[ones + '0' - 0x20];
     } else if (_installed_display == WATCH_LCD_TYPE_GSHOCK) {
-        segmap_tens = GShock_LCD_Display_Mapping[8];
         segmap_ones = GShock_LCD_Display_Mapping[9];
-        segdata_tens = GShock_LCD_Character_Set[tens + '0' - 0x20];
         segdata_ones = GShock_LCD_Character_Set[ones + '0' - 0x20];
     } else {
-        segmap_tens = Classic_LCD_Display_Mapping[8];
         segmap_ones = Classic_LCD_Display_Mapping[9];
-        segdata_tens = Classic_LCD_Character_Set[tens + '0' - 0x20];
         segdata_ones = Classic_LCD_Character_Set[ones + '0' - 0x20];
     }
-    _seconds_generate_single_char(segmap_tens, segdata_tens, &com0, &com1, &com2, &com3);
     _seconds_generate_single_char(segmap_ones, segdata_ones, &com0, &com1, &com2, &com3);
-    _seconds_generate_sdata_masks(segmap_tens, &mask0, &mask1, &mask2, &mask3);
     _seconds_generate_sdata_masks(segmap_ones, &mask0, &mask1, &mask2, &mask3);
+    if (ones == 0) {
+        uint8_t tens = seconds / 10;
+        uint8_t segdata_tens = 0;
+        digit_mapping_t segmap_tens;
+        if (_installed_display == WATCH_LCD_TYPE_CUSTOM) {
+            segmap_tens = Custom_LCD_Display_Mapping[8];
+            segdata_tens = Custom_LCD_Character_Set[tens + '0' - 0x20];
+        } else if (_installed_display == WATCH_LCD_TYPE_GSHOCK) {
+            segmap_tens = GShock_LCD_Display_Mapping[8];
+            segdata_tens = GShock_LCD_Character_Set[tens + '0' - 0x20];
+        } else {
+            segmap_tens = Classic_LCD_Display_Mapping[8];
+            segdata_tens = Classic_LCD_Character_Set[tens + '0' - 0x20];
+        }
+        _seconds_generate_single_char(segmap_tens, segdata_tens, &com0, &com1, &com2, &com3);
+        _seconds_generate_sdata_masks(segmap_tens, &mask0, &mask1, &mask2, &mask3);
+    }
     buffer[0] = _seconds_isdata_word( 1u, com0, mask0);
     buffer[1] = _seconds_isdata_word( 7u, com1, mask1);
     buffer[2] = _seconds_isdata_word(13u, com2, mask2);
@@ -232,6 +240,7 @@ static void _seconds_generate_words(uint8_t seconds, uint32_t *buffer) {
 }
 
 static void _seconds_write_initial(uint8_t seconds) {
+    // We need to write the next second in between the sleep and the ABM starting
     uint32_t words[_slcd_duty_common];
     _seconds_generate_words(seconds, words);
     for (uint8_t i = 0; i < _slcd_duty_common; i++) {
